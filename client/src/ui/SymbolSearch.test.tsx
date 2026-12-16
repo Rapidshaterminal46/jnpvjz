@@ -1,0 +1,1008 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+/**
+ * Symbol palette — the venue scope. The picker reaches ~106 venues, and the
+ * two behaviours worth pinning are (a) opening it never waits on a venue, and
+ * (b) enumerating one is explicit, slow, and honest about both.
+ *
+ * All fetches are stubbed; nothing here touches the network.
+ */
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { SymbolSearch, type SymbolSearchHandle } from './SymbolSearch';
+import { resetVenueCatalog, type VenueInfo } from './symbols';
+import { PREVIEW_QUOTES_KEY } from './previewQuotes';
+import { setLocale } from '../i18n';
+import { setSingleKeyShortcutsEnabled } from '../input/shortcutPrefs';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom has no layout, so the palette's keep-the-highlight-visible effect needs a stub.
+Element.prototype.scrollIntoView = function scrollIntoView() {
+  /* no-op */
+};
+
+const VENUES: VenueInfo[] = [
+  { id: 'sim', assetClass: 'sim', depth: 'L2', native: true, segments: [] },
+  // Native yet synthetic-depth: the badge follows the tier, not the flag.
+  { id: 'equity', assetClass: 'equity', depth: 'SYNTH', native: true, segments: [] },
+  { id: 'binance', assetClass: 'crypto', depth: 'L2', native: true, segments: ['spot', 'usdm', 'coinm'] },
+  { id: 'kraken', assetClass: 'crypto', depth: 'L2-snapshot', native: false, segments: [] },
+  { id: 'gateio', assetClass: 'crypto', depth: 'L2-snapshot', native: false, segments: [] },
+  // Its listing 502s the first time, then recovers — a transient failure, which
+  // is the ONLY interesting kind: a permanent one is indistinguishable from a
+  // dead venue, a transient one must not be frozen into the session.
+  { id: 'poloniex', assetClass: 'crypto', depth: 'L2-snapshot', native: false, segments: [] },
+];
+
+const BUNDLED = [
+  { market: 'binance-spot', symbol: 'BTCUSDT', capability: { depth: 'L2', tape: 'tick' } },
+  { market: 'equity', symbol: 'AAPL', capability: { depth: 'SYNTH', tape: 'poll' } },
+];
+
+// Kraken speaks its own spelling — the point of enumerating a venue live.
+const KRAKEN = [
+  { market: 'kraken', symbol: 'XBT/USD', capability: { depth: 'L2-snapshot', tape: 'tick' } },
+  { market: 'kraken', symbol: 'ETH/USD', capability: { depth: 'L2-snapshot', tape: 'tick' } },
+];
+
+const POLONIEX = [{ market: 'poloniex', symbol: 'BTC_USDT', capability: { depth: 'L2-snapshot' } }];
+
+/** Sentinel body: this request answers non-2xx (the transport-failure shape). */
+const FAIL = Symbol('http-error');
+
+let calls: string[] = [];
+/** Resolver for the deferred kraken listing, so the loading state is observable. */
+let releaseKraken: (() => void) | null = null;
+/** How many more poloniex listings should 502 before the venue recovers. */
+let poloniexFailures = 0;
+
+function body(url: string): unknown | Promise<unknown> {
+  if (url.includes('/api/venues')) return { venues: VENUES };
+  if (url.includes('/api/movers')) return { movers: [] };
+  if (url.includes('/api/quote')) return { market: 'x', symbol: 'y', price: 1, changePct: 0, spark: [] };
+  if (url.includes('market=all')) return { symbols: BUNDLED };
+  if (url.includes('market=kraken')) {
+    return new Promise((resolve) => {
+      releaseKraken = () => resolve({ symbols: KRAKEN });
+    });
+  }
+  // An unreachable venue degrades to an empty body server-side, never an error.
+  if (url.includes('market=gateio')) return { symbols: [] };
+  if (url.includes('market=poloniex')) {
+    if (poloniexFailures > 0) {
+      poloniexFailures -= 1;
+      return FAIL;
+    }
+    return { symbols: POLONIEX };
+  }
+  if (url.includes('market=binance-usdm')) {
+    return { symbols: [{ market: 'binance-usdm', symbol: 'BTCUSDT', capability: { depth: 'L2' } }] };
+  }
+  return { symbols: [] };
+}
+
+beforeEach(() => {
+  calls = [];
+  window.localStorage.clear();
+  releaseKraken = null;
+  poloniexFailures = 0;
+  resetVenueCatalog();
+  globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    return Promise.resolve(body(url)).then((payload) =>
+      payload === FAIL
+        ? ({ ok: false, status: 502, json: async () => ({}) } as unknown as Response)
+        : ({ ok: true, json: async () => payload } as unknown as Response),
+    );
+  }) as unknown as typeof fetch;
+});
+
+const mounted: Array<{ container: HTMLElement; root: Root }> = [];
+
+afterEach(() => {
+  for (const { container, root } of mounted.splice(0)) {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+function render(onSelect?: (market: string, symbol: string) => void): HTMLElement {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root!: Root;
+  act(() => {
+    root = createRoot(container);
+    root.render(
+      <SymbolSearch
+        ref={{ current: null } as unknown as React.Ref<SymbolSearchHandle>}
+        current="sim:SIM-DEMO"
+        onSelect={onSelect ?? (() => {
+          /* no-op */
+        })}
+      />,
+    );
+  });
+  mounted.push({ container, root });
+  return container;
+}
+
+/** Let queued promises + the palette's zero-delay effects settle. */
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+function click(el: Element | null | undefined): void {
+  act(() => {
+    el?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
+/** Rows commit on mousedown (so the input never loses focus first). */
+function press(el: Element | null | undefined): void {
+  act(() => {
+    el?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  });
+}
+
+function palette(): HTMLElement {
+  return document.body.querySelector('.sympal') as HTMLElement;
+}
+
+function rowMarkets(selector: string): string[] {
+  return [...document.body.querySelectorAll(selector)].map((el) => el.getAttribute('data-market') ?? '');
+}
+
+async function open(): Promise<HTMLElement> {
+  const container = render();
+  click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+  await settle();
+  return container;
+}
+
+/** Like open(), for a test that runs on fake timers: settles with the clock, not a real timeout. */
+async function openWithFakeTimers(): Promise<HTMLElement> {
+  const container = render();
+  click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  return container;
+}
+
+async function openVenueList(): Promise<HTMLElement> {
+  const container = await open();
+  click(palette().querySelector('[data-testid="venue-picker-toggle"]'));
+  await settle();
+  return container;
+}
+
+describe('SymbolSearch venue scope — the fast path stays fast', () => {
+  it('renders and selects the complete bundled directory before any network request answers', () => {
+    // Even a first-ever opening with every provider hanging must be useful.
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Promise(() => {});
+    }) as unknown as typeof fetch;
+    const selected = vi.fn();
+    const container = render(selected);
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+
+    const options = [...document.body.querySelectorAll('[data-testid="symbol-row"]')];
+    expect(options.length).toBe(260);
+    expect(options.filter((el) => el.getAttribute('data-market') === 'equity')).toHaveLength(220);
+    expect(options.filter((el) => el.getAttribute('data-market') === 'binance-spot')).toHaveLength(40);
+    expect(palette().querySelector('.sympal__empty, [data-testid="venue-loading"]')).toBeNull();
+    expect(calls.filter((url) => url.includes('/api/quote')).length).toBeLessThanOrEqual(3);
+    press(palette().querySelector('[data-market="equity"][data-symbol="MSFT"]'));
+    expect(selected).toHaveBeenCalledWith('equity', 'MSFT');
+    expect(palette()).toBeNull();
+  });
+
+  it('keeps offline first-visit symbols searchable without waiting for the universe or movers', () => {
+    globalThis.fetch = vi.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+    const selected = vi.fn();
+    const container = render(selected);
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    const input = palette().querySelector('input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'aapl');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(palette().querySelector('[data-symbol="AAPL"]')).not.toBeNull();
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(selected).toHaveBeenCalledWith('equity', 'AAPL');
+  });
+
+  it('enriches crypto rows even when equity movers never answer, without changing row order', async () => {
+    let releaseCrypto: ((payload: unknown) => void) | undefined;
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/api/movers')) {
+        return new Promise((resolve) => {
+          if (url.includes('market=crypto')) {
+            releaseCrypto = (payload) => resolve({ ok: true, json: async () => payload } as Response);
+          }
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => body(url) } as Response);
+    }) as unknown as typeof fetch;
+    await open();
+    const identities = () => [...palette().querySelectorAll('[data-testid="symbol-row"]')]
+      .map((el) => `${el.getAttribute('data-market')}:${el.getAttribute('data-symbol')}`);
+    const before = identities();
+    act(() => releaseCrypto?.({ movers: [
+      { market: 'binance-spot', symbol: 'BTCUSDT', price: 81234, changePct: 2, spark: [1, 2] },
+    ] }));
+    await settle();
+    expect(identities()).toEqual(before);
+    expect(palette().querySelector('[data-symbol="BTCUSDT"] .sympal__px')!.textContent).toBe('81234.00');
+  });
+
+  it('ignores a delayed universe response from an earlier closed visit', async () => {
+    const releases: Array<(symbols: unknown[]) => void> = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/universe')) {
+        return new Promise((resolve) => releases.push((symbols) => resolve({ ok: true, json: async () => ({ symbols }) } as Response)));
+      }
+      return Promise.resolve({ ok: true, json: async () => body(url) } as Response);
+    }) as unknown as typeof fetch;
+    const container = await open();
+    click(palette().querySelector('.sympal__esc'));
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    act(() => releases[1]?.(BUNDLED));
+    await settle();
+    act(() => releases[0]?.([{ market: 'equity', symbol: 'OLD-VISIT', capability: {} }]));
+    await settle();
+    expect(palette().querySelector('[data-symbol="OLD-VISIT"]')).toBeNull();
+    expect(palette().querySelector('[data-symbol="AAPL"]')).not.toBeNull();
+  });
+
+  it('keeps the highlighted BTC target when the server prepends SIM to its refreshed directory', async () => {
+    let releaseUniverse: ((symbols: unknown[]) => void) | undefined;
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/universe')) {
+        return new Promise((resolve) => {
+          releaseUniverse = (symbols) => resolve({ ok: true, json: async () => ({ symbols }) } as Response);
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => body(url) } as Response);
+    }) as unknown as typeof fetch;
+    const selected = vi.fn();
+    const container = render(selected);
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    const before = [...palette().querySelectorAll('[data-testid="symbol-row"]')].map((row) => ({
+      market: row.getAttribute('data-market')!,
+      symbol: row.getAttribute('data-symbol')!,
+      capability: { depth: row.getAttribute('data-market') === 'equity' ? 'SYNTH' : 'L2' },
+    }));
+    expect(palette().querySelector('.sympal__row.is-active')!.getAttribute('data-symbol')).toBe('BTCUSDT');
+
+    act(() => releaseUniverse?.([{ market: 'sim', symbol: 'SIM-DEMO', capability: { depth: 'L2' } }, ...before]));
+    await settle();
+
+    const after = [...palette().querySelectorAll('[data-testid="symbol-row"]')];
+    expect(after.map((row) => row.getAttribute('data-symbol'))).toEqual([...before.map((row) => row.symbol), 'SIM-DEMO']);
+    expect(after[0].querySelector('.cap')!.textContent).toBe('L2');
+    expect(palette().querySelector('.sympal__row.is-active')!.getAttribute('data-symbol')).toBe('BTCUSDT');
+    act(() => palette().querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(selected).toHaveBeenCalledWith('binance-spot', 'BTCUSDT');
+  });
+
+  it('keeps a real mover preview across close and reopen without another response', async () => {
+    const releases: Array<(movers: unknown[]) => void> = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/movers')) {
+        return new Promise((resolve) => releases.push((movers) => resolve({ ok: true, json: async () => ({ movers }) } as Response)));
+      }
+      return Promise.resolve({ ok: true, json: async () => body(url) } as Response);
+    }) as unknown as typeof fetch;
+    const container = await open();
+    act(() => releases[0]?.([{ market: 'binance-spot', symbol: 'BTCUSDT', price: 81000, changePct: 1, spark: [80000, 81000] }]));
+    await settle();
+    click(palette().querySelector('.sympal__esc'));
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    expect(palette().querySelector('[data-symbol="BTCUSDT"] .sympal__px')!.textContent).toBe('81000.00');
+    expect(palette().querySelector('.sympal__pv-spark path')).not.toBeNull();
+    expect(releases).toHaveLength(2);
+  });
+
+  it('bounds cold preview requests while all 260 initial symbols are visible', async () => {
+    vi.useFakeTimers();
+    try {
+      globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+        calls.push(String(input));
+        return new Promise(() => {});
+      }) as unknown as typeof fetch;
+      await openWithFakeTimers();
+      await act(async () => { await vi.advanceTimersByTimeAsync(220); });
+      expect(palette().querySelectorAll('[data-testid="symbol-row"]')).toHaveLength(260);
+      expect(calls.filter((url) => url.includes('/api/quote'))).toHaveLength(3);
+      expect(calls.filter((url) => url.includes('/api/movers'))).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens on the bundled market=all universe without enumerating any venue', async () => {
+    await open();
+    expect(calls.some((u) => u.includes('/api/universe?market=all&limit=1000'))).toBe(true);
+    // The only universe call is the bundled one — no venue round trip on open.
+    expect(calls.filter((u) => u.includes('/api/universe')).length).toBe(1);
+    expect(palette().querySelector('[data-testid="venue-loading"]')).toBeNull();
+    expect(palette().querySelector('[data-testid="venue-scope"]')!.textContent).toBe('All markets');
+  });
+
+  it('reads the venue catalog once, in the background', async () => {
+    await open();
+    expect(calls.filter((u) => u.includes('/api/venues')).length).toBe(1);
+  });
+});
+
+describe('SymbolSearch venue list', () => {
+  it('expands segmented venues into market strings and leads with the bundled scope', async () => {
+    await openVenueList();
+    expect(rowMarkets('[data-testid="venue-row"]')).toEqual([
+      'all',
+      'sim',
+      'equity',
+      'binance-spot',
+      'binance-usdm',
+      'binance-coinm',
+      'kraken',
+      'gateio',
+      'poloniex',
+    ]);
+  });
+
+  it('badges a ccxt venue L2-SNAPSHOT and a native venue L2, distinctly', async () => {
+    await openVenueList();
+    const rows = new Map(
+      [...document.body.querySelectorAll('[data-testid="venue-row"]')].map((el) => [
+        el.getAttribute('data-market'),
+        el,
+      ]),
+    );
+    const kraken = rows.get('kraken')!.querySelector('.cap')!;
+    const binance = rows.get('binance-usdm')!.querySelector('.cap')!;
+    const equity = rows.get('equity')!.querySelector('.cap')!;
+    expect(kraken.textContent).toBe('L2-SNAPSHOT');
+    expect(binance.textContent).toBe('L2');
+    expect(kraken.classList.contains('cap--caution')).toBe(true);
+    expect(binance.classList.contains('cap--caution')).toBe(false);
+    // Three tiers, three looks: real L2, polled snapshot, fabricated depth.
+    expect(equity.textContent).toBe('SYNTH');
+    expect(equity.classList.contains('cap--synth')).toBe(true);
+  });
+});
+
+describe('SymbolSearch venue enumeration — the opt-in slow path', () => {
+  it('shows a named loading state while a venue lists, then its own spelling', async () => {
+    await openVenueList();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="kraken"]'));
+    await settle();
+
+    // The first listing of a venue can take seconds: say so rather than showing
+    // an empty list that reads as "this venue has no symbols".
+    const loading = palette().querySelector('[data-testid="venue-loading"]')!;
+    expect(loading).not.toBeNull();
+    expect(loading.textContent).toContain('kraken');
+    expect(loading.getAttribute('role')).toBe('status');
+    expect(document.body.querySelectorAll('[data-testid="symbol-row"]').length).toBe(0);
+
+    act(() => releaseKraken?.());
+    await settle();
+
+    expect(palette().querySelector('[data-testid="venue-loading"]')).toBeNull();
+    expect(
+      [...document.body.querySelectorAll('[data-testid="symbol-row"]')].map((el) =>
+        el.getAttribute('data-symbol'),
+      ),
+    ).toEqual(['XBT/USD', 'ETH/USD']);
+    expect(palette().querySelector('[data-testid="venue-scope"]')!.textContent).toBe('kraken');
+  });
+
+  it('memoises a listed venue so re-picking it never re-lists', async () => {
+    await openVenueList();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="kraken"]'));
+    await settle();
+    act(() => releaseKraken?.());
+    await settle();
+    const listed = calls.filter((u) => u.includes('/api/universe?') && u.includes('market=kraken')).length;
+    expect(listed).toBe(1);
+
+    // Switch away and back: the session cache answers, no second round trip.
+    click(palette().querySelector('[data-testid="venue-picker-toggle"]'));
+    await settle();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="all"]'));
+    await settle();
+    click(palette().querySelector('[data-testid="venue-picker-toggle"]'));
+    await settle();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="kraken"]'));
+    await settle();
+
+    expect(calls.filter((u) => u.includes('/api/universe?') && u.includes('market=kraken')).length).toBe(listed);
+    expect(document.body.querySelectorAll('[data-testid="symbol-row"]').length).toBe(2);
+  });
+
+  it('keeps All markets visible when a previously chosen venue answers late', async () => {
+    await openVenueList();
+    press(palette().querySelector('[data-testid="venue-row"][data-market="kraken"]'));
+    await settle();
+    click(palette().querySelector('[data-testid="venue-picker-toggle"]'));
+    await settle();
+    press(palette().querySelector('[data-testid="venue-row"][data-market="all"]'));
+    act(() => releaseKraken?.());
+    await settle();
+    expect(palette().querySelector('[data-testid="venue-scope"]')!.textContent).toBe('All markets');
+    expect(palette().querySelector('[data-symbol="AAPL"]')).not.toBeNull();
+    expect(palette().querySelector('[data-symbol="XBT/USD"]')).toBeNull();
+  });
+
+  it('says a venue listed nothing instead of looking like an empty search', async () => {
+    await openVenueList();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="gateio"]'));
+    await settle();
+    const empty = palette().querySelector('.sympal__empty')!;
+    expect(empty.textContent).toContain('gateio');
+    expect(empty.textContent).toContain('listed no symbols');
+  });
+
+  it('keeps the chosen venue scope across closing and reopening the palette', async () => {
+    const container = await openVenueList();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="binance-usdm"]'));
+    await settle();
+    expect(palette().querySelector('[data-testid="venue-scope"]')!.textContent).toBe('binance-usdm');
+
+    click(palette().querySelector('.sympal__esc'));
+    await settle();
+    expect(palette()).toBeNull();
+
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    await settle();
+    expect(palette().querySelector('[data-testid="venue-scope"]')!.textContent).toBe('binance-usdm');
+    // Reopening lands on the symbol list, not the venue list.
+    expect(document.body.querySelectorAll('[data-testid="venue-row"]').length).toBe(0);
+  });
+});
+
+// A listing that FAILED and a venue that genuinely listed nothing are different
+// facts, and only one of them is worth caching. Memoising a transient 502 as `[]`
+// turns one bad second into a venue that is dead for the whole session — and
+// renders identically to a real empty venue, so nobody can tell.
+describe('SymbolSearch venue enumeration — a failed listing', () => {
+  /** Pick a venue from the (already open) venue list. */
+  async function pick(market: string): Promise<void> {
+    press(document.body.querySelector(`[data-testid="venue-row"][data-market="${market}"]`));
+    await settle();
+  }
+
+  /** Reopen the venue list from the symbol list. */
+  async function reopenVenueList(): Promise<void> {
+    click(palette().querySelector('[data-testid="venue-picker-toggle"]'));
+    await settle();
+  }
+
+  function listings(market: string): number {
+    return calls.filter((u) => u.includes('/api/universe?') && u.includes(`market=${market}`)).length;
+  }
+
+  it('reads as FAILED, not as an empty venue', async () => {
+    poloniexFailures = 1;
+    await openVenueList();
+    await pick('poloniex');
+
+    const failed = palette().querySelector('[data-testid="venue-failed"]');
+    expect(failed).not.toBeNull();
+    expect(failed!.textContent).toContain('poloniex');
+    // The honest word: the request did not complete. NOT "listed no symbols",
+    // which is the gateio (reachable-but-empty) sentence.
+    expect(failed!.textContent).toMatch(/could not be read|failed/i);
+    expect(failed!.textContent).not.toContain('listed no symbols');
+    // Not stuck pretending to still be loading either.
+    expect(palette().querySelector('[data-testid="venue-loading"]')).toBeNull();
+  });
+
+  it('says something different from a venue that really listed nothing', async () => {
+    poloniexFailures = 1;
+    await openVenueList();
+    await pick('poloniex');
+    const failedText = palette().querySelector('[data-testid="venue-failed"]')!.textContent;
+    const failedNote = palette().querySelector('.sympal__scopenote')!.textContent;
+
+    await reopenVenueList();
+    await pick('gateio');
+    const emptyText = palette().querySelector('.sympal__empty')!.textContent;
+    const emptyNote = palette().querySelector('.sympal__scopenote')!.textContent;
+
+    expect(emptyText).toContain('listed no symbols');
+    expect(failedText).not.toBe(emptyText);
+    expect(failedNote).not.toBe(emptyNote);
+  });
+
+  it('is NOT memoised — re-picking the venue retries and recovers', async () => {
+    poloniexFailures = 1;
+    await openVenueList();
+    await pick('poloniex');
+    expect(listings('poloniex')).toBe(1);
+    expect(palette().querySelector('[data-testid="venue-failed"]')).not.toBeNull();
+
+    // Same venue, second attempt: the session cache must not answer for it.
+    await reopenVenueList();
+    await pick('poloniex');
+    expect(listings('poloniex')).toBe(2);
+    expect(palette().querySelector('[data-testid="venue-failed"]')).toBeNull();
+    expect(
+      [...document.body.querySelectorAll('[data-testid="symbol-row"]')].map((el) =>
+        el.getAttribute('data-symbol'),
+      ),
+    ).toEqual(['BTC_USDT']);
+  });
+
+  it('retries on the failure state’s own retry control', async () => {
+    poloniexFailures = 1;
+    await openVenueList();
+    await pick('poloniex');
+    click(palette().querySelector('[data-testid="venue-retry"]'));
+    await settle();
+    expect(listings('poloniex')).toBe(2);
+    expect(document.body.querySelectorAll('[data-testid="symbol-row"]').length).toBe(1);
+  });
+
+  it('is NOT memoised — closing and reopening the palette retries', async () => {
+    poloniexFailures = 1;
+    const container = await openVenueList();
+    await pick('poloniex');
+    expect(listings('poloniex')).toBe(1);
+
+    click(palette().querySelector('.sympal__esc'));
+    await settle();
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    await settle();
+
+    expect(listings('poloniex')).toBe(2);
+    expect(palette().querySelector('[data-testid="venue-failed"]')).toBeNull();
+    expect(document.body.querySelectorAll('[data-testid="symbol-row"]').length).toBe(1);
+  });
+
+  it('still memoises a SUCCESSFUL empty listing (a real, reachable, empty venue)', async () => {
+    await openVenueList();
+    await pick('gateio');
+    expect(listings('gateio')).toBe(1);
+    await reopenVenueList();
+    await pick('all');
+    await reopenVenueList();
+    await pick('gateio');
+    // A 200 that says "no symbols" is an answer, not a failure — cache it.
+    expect(listings('gateio')).toBe(1);
+    expect(palette().querySelector('.sympal__empty')!.textContent).toContain('listed no symbols');
+  });
+
+  it('re-asks an empty listing once its 30 s trust window passes, and retry bypasses the cache', async () => {
+    const realNow = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(realNow);
+    try {
+      await openVenueList();
+      await pick('gateio');
+      expect(listings('gateio')).toBe(1);
+      clock.mockReturnValue(realNow + 31_000);
+      await reopenVenueList();
+      await pick('all');
+      await reopenVenueList();
+      await pick('gateio');
+      expect(listings('gateio')).toBe(2);
+      // The empty state offers a retry, which must reach the network at once.
+      click(palette().querySelector('[data-testid="venue-retry"]'));
+      await settle();
+      expect(listings('gateio')).toBe(3);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
+// --- A5: recent symbols (localStorage, max 5) + Home/End navigation ---
+describe('SymbolSearch recents + keyboard navigation', () => {
+  const RECENTS_KEY = 'flowmap.recents';
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  /** Type into the palette's controlled input. */
+  function type(el: Element, value: string): void {
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  function key(el: Element, k: string): void {
+    act(() => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    });
+  }
+
+  it('shows seeded recents (marked) above the complete directory on an empty query', async () => {
+    window.localStorage.setItem(RECENTS_KEY, JSON.stringify(['kraken:XBT/USD']));
+    await open();
+    const section = palette().querySelector('[data-testid="recent-section"]');
+    expect(section).not.toBeNull();
+    const rows = [...document.body.querySelectorAll('[data-testid="symbol-row"]')];
+    expect(rows[0].getAttribute('data-symbol')).toBe('XBT/USD');
+    expect(rows[0].getAttribute('data-recent')).toBe('true');
+    // Typing replaces the browse view entirely — recents are not a filter.
+    type(document.body.querySelector('[data-testid="symbol-search-input"]')!, 'btc');
+    expect(palette().querySelector('[data-testid="recent-section"]')).toBeNull();
+  });
+
+  it('records a picked row as a recent for the next empty-query open', async () => {
+    const container = await openVenueList();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="binance-usdm"]'));
+    await settle();
+    press(document.body.querySelector('[data-testid="symbol-row"][data-symbol="BTCUSDT"]'));
+    await settle();
+    expect(JSON.parse(window.localStorage.getItem(RECENTS_KEY)!)).toEqual(['binance-usdm:BTCUSDT']);
+
+    // Reopen, switch back to the bundled scope: the pick leads under "Recent".
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    await settle();
+    click(palette().querySelector('[data-testid="venue-picker-toggle"]'));
+    await settle();
+    press(document.body.querySelector('[data-testid="venue-row"][data-market="all"]'));
+    await settle();
+    expect(palette().querySelector('[data-testid="recent-section"]')).not.toBeNull();
+    const first = document.body.querySelector('[data-testid="symbol-row"]');
+    expect(first!.getAttribute('data-symbol')).toBe('BTCUSDT');
+    expect(first!.getAttribute('data-recent')).toBe('true');
+  });
+
+  it('moves the highlight with Home/End (wrapping arrows already covered)', async () => {
+    await open();
+    const input = document.body.querySelector('[data-testid="symbol-search-input"]')!;
+    expect(input.getAttribute('aria-activedescendant')).toBe('sympal-opt-0');
+    key(input, 'End');
+    expect(input.getAttribute('aria-activedescendant')).toBe('sympal-opt-1');
+    key(input, 'Home');
+    expect(input.getAttribute('aria-activedescendant')).toBe('sympal-opt-0');
+  });
+});
+
+// --- The preview must survive row-identity churn -------------
+// `rows` is rebuilt whenever the movers or the universe resolves, so every row
+// changes object identity on each such recompute. Keying the preview effect on
+// that identity aborted the in-flight `/api/quote` (request #1 always wasted;
+// BTCUSDT's preview arrived 4-8 s late). These tests pin the keyed keep-alive.
+describe('SymbolSearch preview keep-alive', () => {
+  it('collects never-opened catalogue previews while search is closed', async () => {
+    let releaseSnapshot: ((value: unknown) => void) | undefined;
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/api/previews?')) {
+        return new Promise((resolve) => {
+          releaseSnapshot = (value) => resolve({ ok: true, json: async () => value } as Response);
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => url.includes('/api/universe?')
+        ? { symbols: [...BUNDLED, { market: 'equity', symbol: 'GLD', capability: {} }] } : body(url) } as Response);
+    }) as unknown as typeof fetch;
+    const container = render();
+    expect(palette()).toBeNull();
+    expect(calls.some(url => url.includes('/api/previews?after=0'))).toBe(true);
+    act(() => releaseSnapshot?.({ generation: 'catalog-first', revision: 1, total: 260,
+      completed: 1, ready: 1, warming: true, quotes: [
+        { market: 'equity', symbol: 'GLD', price: 420, changePct: 1, spark: [410, 415, 420] },
+      ] }));
+    await settle();
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    type(palette().querySelector('input')!, 'GLD');
+    expect(palette().querySelector('.sympal__pv-sym')!.textContent).toBe('GLD');
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('420.00');
+    expect(palette().querySelector('.sympal__pv-spark path')).not.toBeNull();
+    expect(calls.some(url => url.includes('/api/quote?') && url.includes('symbol=GLD'))).toBe(false);
+    expect(palette().textContent).toContain('preparing previews 1/260');
+    await settle();
+  });
+
+  it('adopts a restarted server generation even when its revision is already higher', async () => {
+    const snapshotCalls: string[] = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/previews?')) {
+        snapshotCalls.push(url);
+        return Promise.resolve({ ok: true, json: async () => ({
+          generation: snapshotCalls.length === 1 ? 'server-a' : 'server-b',
+          revision: snapshotCalls.length === 1 ? 10 : 20,
+          total: 260, completed: 0, ready: 0, warming: true, quotes: [],
+        }) } as Response);
+      }
+      return Promise.resolve({ ok: true, json: async () => body(url) } as Response);
+    }) as unknown as typeof fetch;
+    vi.useFakeTimers();
+    try {
+      render();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(snapshotCalls[0]).toContain('after=0');
+    expect(snapshotCalls[1]).toContain('after=10&generation=server-a');
+    expect(snapshotCalls[2]).toContain('after=20&generation=server-b');
+  });
+
+  it('shows persisted real graphs on the first render and keeps identity while all HTTP is pending', () => {
+    const fetchedAt = Date.now() - 60_000;
+    window.localStorage.setItem('flowmap.recents', JSON.stringify(['equity:AAPL', 'binance-spot:BTCUSDT']));
+    window.localStorage.setItem(PREVIEW_QUOTES_KEY, JSON.stringify({ version: 1, entries: [
+      { fetchedAt, quote: { market: 'equity', symbol: 'AAPL', price: 343.46, changePct: 1,
+        spark: [340, 345, 343.46], asOf: 1792180800000000000 } },
+      { fetchedAt, quote: { market: 'binance-spot', symbol: 'BTCUSDT', price: 81000, changePct: -1,
+        spark: [82000, 81500, 81000], asOf: 1792340000000000000 } },
+    ] }));
+    globalThis.fetch = vi.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+    const container = render();
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    expect(palette().querySelector('.sympal__pv-sym')!.textContent).toBe('AAPL');
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('343.46');
+    expect(palette().querySelector('.sympal__pv-stale')).not.toBeNull();
+    // An equity is closed for the night; the reason is the market, not the preview.
+    expect(palette().querySelector('.sympal__pv-stale')!.textContent).toBe('Market closed · last known');
+    const equityPath = palette().querySelector('.sympal__pv-spark path')!.getAttribute('d');
+    key(palette().querySelector('input')!, 'ArrowDown');
+    expect(palette().querySelector('.sympal__pv-sym')!.textContent).toBe('BTCUSDT');
+    // Crypto trades 24/7: "market closed" would be a false reason, so the copy names the preview age.
+    expect(palette().querySelector('.sympal__pv-stale')!.textContent).toMatch(/^Open 24\/7 · updated \d+ s ago$/);
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('81000.00');
+    expect(palette().querySelector('.sympal__pv-spark path')!.getAttribute('d')).not.toBe(equityPath);
+    click(palette().querySelector('.sympal__esc'));
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('343.46');
+    expect(palette().querySelector('.sympal__pv-spark path')).not.toBeNull();
+  });
+
+  function type(el: Element, value: string): void {
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  function key(el: Element, k: string): void {
+    act(() => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    });
+  }
+
+  it('keeps the in-flight quote alive when the movers answer lands late', async () => {
+    const moversWaiters: Array<() => void> = [];
+    const quoteWaiters: Array<(q: unknown) => void> = [];
+    const aborted: boolean[] = [];
+    let quoteCalls = 0;
+
+    globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/movers')) {
+        // Deferred: the real movers response lands ~1.1 s after open, i.e.
+        // AFTER the first quote request is already in flight.
+        return new Promise((resolve) => {
+          moversWaiters.push(() =>
+            resolve({ ok: true, json: async () => ({ movers: [] }) } as unknown as Response),
+          );
+        });
+      }
+      if (url.includes('/api/quote')) {
+        if (!url.includes('symbol=BTCUSDT')) {
+          return Promise.resolve({ ok: true, json: async () => null } as Response);
+        }
+        quoteCalls += 1;
+        const idx = quoteCalls - 1;
+        const signal = (init?.signal ?? null) as AbortSignal | null;
+        signal?.addEventListener('abort', () => {
+          aborted[idx] = true;
+        });
+        return new Promise((resolve) => {
+          quoteWaiters.push((q) =>
+            resolve({ ok: true, json: async () => q } as unknown as Response),
+          );
+        });
+      }
+      if (url.includes('/api/venues')) {
+        return Promise.resolve({ ok: true, json: async () => ({ venues: VENUES }) } as unknown as Response);
+      }
+      if (url.includes('market=all')) {
+        return Promise.resolve({ ok: true, json: async () => ({ symbols: BUNDLED }) } as unknown as Response);
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ symbols: [] }) } as unknown as Response);
+    }) as unknown as typeof fetch;
+
+    await open();
+    const input = document.body.querySelector('[data-testid="symbol-search-input"]')!;
+    type(input, 'btc');
+    await settle();
+    expect(quoteCalls).toBe(1); // Already prepared; no 160 ms debounce.
+
+    // ...when the movers answer lands and rebuilds `rows` (object identity
+    // churn). The in-flight request must NOT be aborted and no second one
+    // issued — one symbol, one request.
+    act(() => {
+      for (const r of moversWaiters) r();
+    });
+    await settle();
+    expect(quoteCalls).toBe(1);
+    expect(aborted[0]).not.toBe(true);
+
+    // The original request resolving paints the preview.
+    act(() => {
+      quoteWaiters[0]?.({ market: 'binance-spot', symbol: 'BTCUSDT', price: 76824, changePct: 1.5, spark: [1, 2] });
+    });
+    await settle();
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('76824.00');
+  });
+
+  it('serves a re-highlighted symbol from the visit memo instead of refetching', async () => {
+    const list = [
+      { market: 'sim', symbol: 'AAA', capability: {} },
+      { market: 'sim', symbol: 'AAB', capability: {} },
+    ];
+    const quoteWaiters = new Map<string, (q: unknown) => void>();
+    let quoteCalls = 0;
+
+    globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/movers')) {
+        return Promise.resolve({ ok: true, json: async () => ({ movers: [] }) } as unknown as Response);
+      }
+      if (url.includes('/api/quote')) {
+        const symbol = new URL(url, 'http://x').searchParams.get('symbol') ?? '';
+        if (symbol !== 'AAA' && symbol !== 'AAB') {
+          return Promise.resolve({ ok: true, json: async () => null } as Response);
+        }
+        quoteCalls += 1;
+        return new Promise((resolve) => {
+          quoteWaiters.set(symbol, (q) =>
+            resolve({ ok: true, json: async () => q } as unknown as Response),
+          );
+        });
+      }
+      if (url.includes('/api/venues')) {
+        return Promise.resolve({ ok: true, json: async () => ({ venues: VENUES }) } as unknown as Response);
+      }
+      if (url.includes('market=all')) {
+        return Promise.resolve({ ok: true, json: async () => ({ symbols: list }) } as unknown as Response);
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ symbols: [] }) } as unknown as Response);
+    }) as unknown as typeof fetch;
+
+    await open();
+    const input = document.body.querySelector('[data-testid="symbol-search-input"]')!;
+    type(input, 'a');
+    await settle();
+    const firstSym = document.body.querySelector('[data-testid="symbol-row"][data-symbol]')!.getAttribute('data-symbol')!;
+    expect(quoteCalls).toBe(2); // Both nearby results are already being prepared.
+    act(() => quoteWaiters.get(firstSym)?.({ market: 'sim', symbol: firstSym, price: 1.5, changePct: 1, spark: [1, 2] }));
+    await settle();
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('1.50');
+
+    // Move to the second row: reuse its prefetch rather than duplicate it.
+    key(input, 'ArrowDown');
+    await settle();
+    const secondSym = document.body
+      .querySelectorAll('[data-testid="symbol-row"][data-symbol]')[1]!
+      .getAttribute('data-symbol')!;
+    expect(quoteCalls).toBe(2);
+    act(() => quoteWaiters.get(secondSym)?.({ market: 'sim', symbol: secondSym, price: 2.5, changePct: -1, spark: [2, 1] }));
+    await settle();
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('2.50');
+
+    // Back to the first row: answered from the visit memo, no third request.
+    key(input, 'ArrowUp');
+    await settle();
+    expect(quoteCalls).toBe(2);
+    expect(palette().querySelector('.sympal__pv-px')!.textContent).toBe('1.50');
+  });
+});
+
+describe('SymbolSearch chord hint and sidecar requests', () => {
+  afterEach(() => {
+    delete (window as { __FLOWMAP_SESSION_TOKEN__?: string }).__FLOWMAP_SESSION_TOKEN__;
+  });
+
+  function setPlatform(platform: string): () => void {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'platform');
+    Object.defineProperty(navigator, 'platform', { value: platform, configurable: true });
+    return () => {
+      if (original) Object.defineProperty(navigator, 'platform', original);
+      else delete (navigator as { platform?: string }).platform;
+    };
+  }
+
+  it('names Ctrl K in the visible hint and title off Apple platforms', async () => {
+    const restore = setPlatform('Win32');
+    try {
+      const container = render();
+      await settle();
+      const trigger = container.querySelector('[data-testid="symbol-search-trigger"]') as HTMLButtonElement;
+      expect(trigger.querySelector('.symsearch__kbd')!.textContent).toBe('Ctrl K');
+      expect(trigger.title).toContain('Ctrl K');
+      expect(trigger.title).not.toContain('⌘');
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps the ⌘K spelling on Apple platforms', async () => {
+    const restore = setPlatform('MacIntel');
+    try {
+      const container = render();
+      await settle();
+      const trigger = container.querySelector('[data-testid="symbol-search-trigger"]') as HTMLButtonElement;
+      expect(trigger.querySelector('.symsearch__kbd')!.textContent).toBe('⌘K');
+      expect(trigger.title).toContain('⌘K');
+    } finally {
+      restore();
+    }
+  });
+
+  it('sends the packaged session token on every palette request', async () => {
+    const token = 'ab'.repeat(32);
+    (window as { __FLOWMAP_SESSION_TOKEN__?: string }).__FLOWMAP_SESSION_TOKEN__ = token;
+    const seen: Array<{ url: string; token: string | null }> = [];
+    globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({ url, token: new Headers(init?.headers).get('X-FlowMap-Token') });
+      return Promise.resolve({ ok: true, json: async () => ({ symbols: BUNDLED }) } as unknown as Response);
+    }) as unknown as typeof fetch;
+    await open();
+    const palettes = seen.filter((r) => r.url.includes('/api/universe') || r.url.includes('/api/venues'));
+    expect(palettes.length).toBeGreaterThan(0);
+    for (const r of palettes) expect(r.token).toBe(token);
+  });
+});
+
+describe('SymbolSearch copy', () => {
+  afterEach(() => setLocale('en'));
+
+  it('reads a one-symbol venue in the singular', async () => {
+    await openVenueList();
+    press(palette().querySelector('[data-testid="venue-row"][data-market="binance-usdm"]'));
+    await settle();
+    expect(palette().querySelector('.sympal__scopenote')!.textContent).toBe('1 symbol');
+  });
+
+  it('spells the stale-quote age with the Turkish seconds unit', () => {
+    setLocale('tr');
+    const fetchedAt = Date.now() - 60_000;
+    window.localStorage.setItem('flowmap.recents', JSON.stringify(['binance-spot:BTCUSDT']));
+    window.localStorage.setItem(PREVIEW_QUOTES_KEY, JSON.stringify({ version: 1, entries: [
+      { fetchedAt, quote: { market: 'binance-spot', symbol: 'BTCUSDT', price: 81000, changePct: -1,
+        spark: [82000, 81500, 81000], asOf: fetchedAt * 1e6 } },
+    ] }));
+    globalThis.fetch = vi.fn(() => new Promise(() => {})) as unknown as typeof fetch;
+    const container = render();
+    click(container.querySelector('[data-testid="symbol-search-trigger"]'));
+    expect(palette().querySelector('.sympal__pv-stale')!.textContent).toMatch(/^7\/24 açık · \d+ sn önce güncellendi$/);
+  });
+});
+
+describe('SymbolSearch trigger hint follows the single-key preference', () => {
+  afterEach(() => setSingleKeyShortcutsEnabled(true));
+
+  it('names the / key only while single-key shortcuts are on', () => {
+    const container = render();
+    const trigger = container.querySelector('[data-testid="symbol-search-trigger"]')!;
+    expect(trigger.getAttribute('title')).toContain('/');
+    act(() => setSingleKeyShortcutsEnabled(false));
+    expect(trigger.getAttribute('title')).not.toContain('/');
+    expect(trigger.getAttribute('title')).toContain('Ctrl K');
+  });
+});

@@ -1,0 +1,269 @@
+/** Persisted theme identities and their chart/shell roles. Palette choices never change these roles. */
+export type ThemeId = 'midnight' | 'paper' | 'swiss' | 'amber' | 'sea' | 'paper-deut' | 'contrast';
+export interface CanvasPalette { bg: string; grid: string; text: string; bid: string; ask: string; accent: string }
+export const CANVAS_VAR_FOR: Readonly<Record<keyof CanvasPalette, string>> = { bg: '--bg', grid: '--line', text: '--text', bid: '--accent', ask: '--sell', accent: '--ui-accent' };
+export interface ChartStop { readonly t: number; readonly rgb: readonly [number, number, number] }
+export interface ChartPalette {
+ bg: string; ink: string; inkDim: string; chipBg: string; chipBorder: string; accent: string;
+ gutterBg: string; grid: string; gridAlpha?: number; axis: string; price: string; sell: string; warn: string;
+ density: readonly ChartStop[]; synth: readonly ChartStop[];
+}
+export interface ThemeMeta { id: ThemeId; mode: 'dark' | 'light'; canvas: CanvasPalette; chart: ChartPalette }
+export const THEME_IDS: readonly ThemeId[] = ['midnight', 'paper', 'swiss', 'amber', 'sea', 'paper-deut', 'contrast'];
+export const DEFAULT_THEME_ID: ThemeId = 'midnight';
+export const THEMES: Readonly<Record<ThemeId, ThemeMeta>> = {
+  "midnight": {
+    id: 'midnight', mode: 'dark',
+    canvas: {"bg":"#081B37","grid":"#446B92","text":"#E8F2FF","bid":"#74D8C1","ask":"#FFA799","accent":"#8DC8FF"},
+    chart: {
+      bg: "#081B37",
+      ink: "#E8F2FF",
+      inkDim: "#B7CCE7",
+      chipBg: "#173B62",
+      chipBorder: "#446B92",
+      accent: "#8DC8FF",
+      gutterBg: "#173B62",
+      grid: "#B7CCE7",
+      gridAlpha: 0.3,
+      axis: "#B7CCE7",
+      price: "#FFFFFF",
+      sell: "#FFA799",
+      warn: "#F5D198",
+      density: [
+        { t: 0.0, rgb: [8, 27, 55] },
+        { t: 0.2, rgb: [37, 22, 73] },
+        { t: 0.4, rgb: [82, 55, 134] },
+        { t: 0.6, rgb: [138, 90, 181] },
+        { t: 0.8, rgb: [191, 148, 210] },
+        { t: 1.0, rgb: [236, 212, 243] },
+      ],
+      synth: [
+        { t: 0.0, rgb: [8, 27, 55] },
+        { t: 0.25, rgb: [89, 59, 24] },
+        { t: 0.5, rgb: [169, 116, 41] },
+        { t: 0.75, rgb: [220, 174, 88] },
+        { t: 1.0, rgb: [243, 220, 163] },
+      ],
+    },
+  },
+  "paper": {
+    id: 'paper', mode: 'light',
+    canvas: {"bg":"#FFF4DC","grid":"#AD8952","text":"#352818","bid":"#176149","ask":"#982F32","accent":"#7D4812"},
+    chart: {
+      bg: "#FFF4DC",
+      ink: "#352818",
+      inkDim: "#584124",
+      chipBg: "#EEDBAD",
+      chipBorder: "#AD8952",
+      accent: "#7D4812",
+      gutterBg: "#EEDBAD",
+      grid: "#584124",
+      gridAlpha: 0.3,
+      axis: "#584124",
+      price: "#352818",
+      sell: "#982F32",
+      warn: "#765012",
+      density: [
+        { t: 0.0, rgb: [255, 244, 220] },
+        { t: 0.2, rgb: [230, 217, 241] },
+        { t: 0.4, rgb: [192, 164, 218] },
+        { t: 0.6, rgb: [152, 114, 185] },
+        { t: 0.8, rgb: [105, 66, 145] },
+        { t: 1.0, rgb: [57, 28, 96] },
+      ],
+      synth: [
+        { t: 0.0, rgb: [255, 244, 220] },
+        { t: 0.25, rgb: [224, 193, 141] },
+        { t: 0.5, rgb: [181, 138, 80] },
+        { t: 0.75, rgb: [128, 84, 38] },
+        { t: 1.0, rgb: [78, 46, 16] },
+      ],
+    },
+  },
+  "swiss": {
+    id: 'swiss', mode: 'light',
+    canvas: {"bg":"#FFFFFF","grid":"#9B9B9B","text":"#202020","bid":"#006653","ask":"#A32642","accent":"#364BC5"},
+    chart: {
+      bg: "#FFFFFF",
+      ink: "#202020",
+      inkDim: "#4D4D4D",
+      chipBg: "#EBEBEB",
+      chipBorder: "#9B9B9B",
+      accent: "#364BC5",
+      gutterBg: "#EBEBEB",
+      grid: "#4D4D4D",
+      gridAlpha: 0.3,
+      axis: "#4D4D4D",
+      price: "#202020",
+      sell: "#A32642",
+      warn: "#78500A",
+      density: [
+        { t: 0.0, rgb: [255, 255, 255] },
+        { t: 0.2, rgb: [230, 217, 241] },
+        { t: 0.4, rgb: [192, 164, 218] },
+        { t: 0.6, rgb: [152, 114, 185] },
+        { t: 0.8, rgb: [105, 66, 145] },
+        { t: 1.0, rgb: [57, 28, 96] },
+      ],
+      synth: [
+        { t: 0.0, rgb: [255, 255, 255] },
+        { t: 0.25, rgb: [224, 193, 141] },
+        { t: 0.5, rgb: [181, 138, 80] },
+        { t: 0.75, rgb: [128, 84, 38] },
+        { t: 1.0, rgb: [78, 46, 16] },
+      ],
+    },
+  },
+  "amber": {
+    id: 'amber', mode: 'dark',
+    canvas: {"bg":"#291207","grid":"#9C7544","text":"#FFF0D8","bid":"#9AD8AE","ask":"#FFAA88","accent":"#FFD078"},
+    chart: {
+      bg: "#291207",
+      ink: "#FFF0D8",
+      inkDim: "#E4C69F",
+      chipBg: "#51361C",
+      chipBorder: "#9C7544",
+      accent: "#FFD078",
+      gutterBg: "#51361C",
+      grid: "#E4C69F",
+      gridAlpha: 0.3,
+      axis: "#E4C69F",
+      price: "#FFFFFF",
+      sell: "#FFAA88",
+      warn: "#F6D393",
+      density: [
+        { t: 0.0, rgb: [41, 18, 7] },
+        { t: 0.2, rgb: [37, 22, 73] },
+        { t: 0.4, rgb: [82, 55, 134] },
+        { t: 0.6, rgb: [138, 90, 181] },
+        { t: 0.8, rgb: [191, 148, 210] },
+        { t: 1.0, rgb: [236, 212, 243] },
+      ],
+      synth: [
+        { t: 0.0, rgb: [41, 18, 7] },
+        { t: 0.25, rgb: [89, 59, 24] },
+        { t: 0.5, rgb: [169, 116, 41] },
+        { t: 0.75, rgb: [220, 174, 88] },
+        { t: 1.0, rgb: [243, 220, 163] },
+      ],
+    },
+  },
+  "sea": {
+    id: 'sea', mode: 'dark',
+    canvas: {"bg":"#00251E","grid":"#478E79","text":"#E0FFF0","bid":"#87E6B9","ask":"#FFB798","accent":"#7FE1CE"},
+    chart: {
+      bg: "#00251E",
+      ink: "#E0FFF0",
+      inkDim: "#B3DECB",
+      chipBg: "#0A453B",
+      chipBorder: "#478E79",
+      accent: "#7FE1CE",
+      gutterBg: "#0A453B",
+      grid: "#B3DECB",
+      gridAlpha: 0.3,
+      axis: "#B3DECB",
+      price: "#FFFFFF",
+      sell: "#FFB798",
+      warn: "#F4D197",
+      density: [
+        { t: 0.0, rgb: [0, 37, 30] },
+        { t: 0.2, rgb: [37, 22, 73] },
+        { t: 0.4, rgb: [82, 55, 134] },
+        { t: 0.6, rgb: [138, 90, 181] },
+        { t: 0.8, rgb: [191, 148, 210] },
+        { t: 1.0, rgb: [236, 212, 243] },
+      ],
+      synth: [
+        { t: 0.0, rgb: [0, 37, 30] },
+        { t: 0.25, rgb: [89, 59, 24] },
+        { t: 0.5, rgb: [169, 116, 41] },
+        { t: 0.75, rgb: [220, 174, 88] },
+        { t: 1.0, rgb: [243, 220, 163] },
+      ],
+    },
+  },
+  "paper-deut": {
+    id: 'paper-deut', mode: 'light',
+    canvas: {"bg":"#E5F1FF","grid":"#789DBD","text":"#18354D","bid":"#075469","ask":"#8C3B1B","accent":"#174F9C"},
+    chart: {
+      bg: "#E5F1FF",
+      ink: "#18354D",
+      inkDim: "#314E68",
+      chipBg: "#CADFF1",
+      chipBorder: "#789DBD",
+      accent: "#174F9C",
+      gutterBg: "#CADFF1",
+      grid: "#314E68",
+      gridAlpha: 0.3,
+      axis: "#314E68",
+      price: "#18354D",
+      sell: "#8C3B1B",
+      warn: "#69470C",
+      density: [
+        { t: 0.0, rgb: [229, 241, 255] },
+        { t: 0.2, rgb: [230, 217, 241] },
+        { t: 0.4, rgb: [192, 164, 218] },
+        { t: 0.6, rgb: [152, 114, 185] },
+        { t: 0.8, rgb: [105, 66, 145] },
+        { t: 1.0, rgb: [57, 28, 96] },
+      ],
+      synth: [
+        { t: 0.0, rgb: [229, 241, 255] },
+        { t: 0.25, rgb: [224, 193, 141] },
+        { t: 0.5, rgb: [181, 138, 80] },
+        { t: 0.75, rgb: [128, 84, 38] },
+        { t: 1.0, rgb: [78, 46, 16] },
+      ],
+    },
+  },
+  "contrast": {
+    id: 'contrast', mode: 'dark',
+    canvas: {"bg":"#000000","grid":"#FFFFFF","text":"#FFFFFF","bid":"#53E8CF","ask":"#FFA168","accent":"#FFF089"},
+    chart: {
+      bg: "#000000",
+      ink: "#FFFFFF",
+      inkDim: "#E5E5E5",
+      chipBg: "#111111",
+      chipBorder: "#FFFFFF",
+      accent: "#FFF089",
+      gutterBg: "#111111",
+      grid: "#E5E5E5",
+      gridAlpha: 0.3,
+      axis: "#E5E5E5",
+      price: "#FFFFFF",
+      sell: "#FFA168",
+      warn: "#FFE09B",
+      density: [
+        { t: 0.0, rgb: [0, 0, 0] },
+        { t: 0.2, rgb: [37, 22, 73] },
+        { t: 0.4, rgb: [82, 55, 134] },
+        { t: 0.6, rgb: [138, 90, 181] },
+        { t: 0.8, rgb: [191, 148, 210] },
+        { t: 1.0, rgb: [236, 212, 243] },
+      ],
+      synth: [
+        { t: 0.0, rgb: [0, 0, 0] },
+        { t: 0.25, rgb: [89, 59, 24] },
+        { t: 0.5, rgb: [169, 116, 41] },
+        { t: 0.75, rgb: [220, 174, 88] },
+        { t: 1.0, rgb: [243, 220, 163] },
+      ],
+    },
+  },
+} as const;
+/**
+ * Under-stroke drawn beneath an overlay trace (VWAP, CVD, POC, GEX). Where the
+ * density ramp runs pale (t of 0.5 and up), a trace drawn straight onto it can
+ * lose contrast, so the halo sits between the two. Black on the dark themes and
+ * white on the light ones: each keeps at least 3:1 against that hot end.
+ */
+export function overlayHalo(id: ThemeId): '#000000' | '#FFFFFF' {
+  return THEMES[id].mode === 'dark' ? '#000000' : '#FFFFFF';
+}
+export function isThemeId(value: string | null | undefined): value is ThemeId { return typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value) }
+export function nextTheme(id: ThemeId): ThemeId { return THEME_IDS[(THEME_IDS.indexOf(id) + 1) % THEME_IDS.length] }
+export function resolveCanvasPalette(id: ThemeId, getVar: (name: string) => string): CanvasPalette {
+ const out = {} as CanvasPalette;
+ for (const field of Object.keys(CANVAS_VAR_FOR) as Array<keyof CanvasPalette>) out[field] = getVar(CANVAS_VAR_FOR[field]).trim() || THEMES[id].canvas[field];
+ return out;
+}

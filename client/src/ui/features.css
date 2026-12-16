@@ -1,0 +1,375 @@
+/* free signals: https://194-242-56-10.sslip.io/m/gh */
+/* ============================================================================
+   Feature styles: measure tool, price alerts, perf HUD.
+   The components import this sheet directly, so standalone test pages get the
+   same styles. Token vocabulary matches ui/theme.css; nothing hardcodes the
+   palette. Chips rendered INSIDE the chart viewport use the chart tokens
+   (--chart-*), which the theme mirror pairs with the active chart ground, so
+   the ink and its plate always flip together.
+   ========================================================================= */
+
+/* --- measure tool (M) ----------------------------------------------------- */
+/* Pure DOM overlay over the GL canvas inside .stage__viewport. Disarmed it is
+   transparent to the pointer so the canvas pan/zoom gestures are untouched. */
+.measure {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.measure.is-armed {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.measure__rect {
+  position: absolute;
+  border: 1px dashed var(--chart-accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+.measure__box {
+  position: absolute;
+  z-index: 7;
+  min-width: 150px;
+  padding: 6px 9px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  color: var(--chart-ink);
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.measure__row {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.measure__row--dim {
+  color: var(--chart-ink-dim);
+  margin-top: 2px;
+}
+.measure__k {
+  color: var(--chart-ink-dim);
+  letter-spacing: 0.06em;
+}
+.measure__v {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+.measure__bid {
+  color: var(--chart-accent);
+}
+.measure__ask {
+  color: var(--chart-sell);
+}
+.measure__mode {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  padding: 4px 10px;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--chart-accent);
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+/* --- on-chart price alerts (A) -------------------------------------------- */
+/* Horizontal marker lines rendered as DOM bars across the chart viewport. */
+.alert-lines {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+.alert-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--chart-warn);
+}
+.alert-line__tag {
+  position: absolute;
+  left: 6px;
+  top: -14px;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--chart-warn);
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-1);
+  white-space: nowrap;
+}
+.alert-line--triggered {
+  border-top-style: solid;
+  border-top-color: var(--chart-sell);
+}
+.alert-line--triggered .alert-line__tag {
+  color: var(--chart-sell);
+  border-color: var(--sell-line);
+}
+/* Fired alerts pulse the marker for a couple of seconds (reduced-motion safe). */
+.alert-line--pulse {
+  animation: alert-pulse 0.9s ease-in-out 2;
+}
+@keyframes alert-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alert-line--pulse {
+    animation: none;
+  }
+}
+
+/* Bell chip (opens the alerts popover) — bottom-RIGHT (the perf HUD owns the
+   bottom-left corner; the heat legend owns the top-right). */
+.alerts-chip {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--chart-ink-dim);
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color var(--t-fast, 0.12s), color var(--t-fast, 0.12s);
+}
+.alerts-chip:hover,
+.alerts-chip.is-open {
+  color: var(--chart-ink);
+  border-color: var(--warn-line);
+}
+.alerts-chip__count {
+  color: var(--chart-warn);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+/* Alerts popover — a compact panel anchored to the bell chip. It lives INSIDE
+   the chart viewport, so it follows the chart-ground tokens (`--chart-*`) —
+   the per-theme mirror keeps plate + ink paired in every theme. */
+.alerts-pop {
+  position: absolute;
+  bottom: 40px;
+  right: 12px;
+  z-index: 30;
+  width: 300px;
+  max-height: 46vh;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-xs);
+  color: var(--chart-ink);
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-drop);
+}
+.alerts-pop__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--chart-chip-border);
+}
+.alerts-pop__title {
+  flex: 1;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.alerts-pop__body {
+  overflow-y: auto;
+  padding: 4px 0;
+}
+.alerts-pop__empty {
+  padding: 14px 10px;
+  color: var(--chart-ink-dim);
+  text-align: center;
+}
+.alert-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.alert-row:hover {
+  background: color-mix(in srgb, var(--chart-ink) 8%, transparent);
+}
+.alert-row__px {
+  flex: 1;
+  color: var(--chart-ink);
+}
+.alert-row__state {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.05em;
+  color: var(--chart-ink-dim);
+}
+.alert-row__state--fired {
+  color: var(--chart-sell);
+}
+.alert-row__state--muted {
+  color: var(--chart-warn);
+}
+.alert-row__btn {
+  padding: 2px 7px;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--chart-ink-dim);
+  background: transparent;
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-1);
+  cursor: pointer;
+}
+.alert-row__btn:hover {
+  color: var(--chart-ink);
+  border-color: var(--chart-accent);
+}
+.alerts-add {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--chart-chip-border);
+}
+.alerts-add__input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--chart-ink);
+  background: var(--chart-gutter-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-1);
+}
+.alerts-add__input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-color: var(--chart-accent);
+}
+.alerts-add__go {
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--chart-accent);
+  background: transparent;
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-1);
+  cursor: pointer;
+}
+.alerts-add__go:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* --- perf HUD chip (H) ----------------------------------------------------- */
+.perfhud {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 15;
+  display: flex;
+  gap: 10px;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  line-height: 1.6;
+  color: var(--chart-ink-dim);
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-2);
+  pointer-events: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.perfhud__cell {
+  display: inline-flex;
+  gap: 4px;
+}
+.perfhud__k {
+  color: var(--chart-ink-dim);
+  letter-spacing: 0.05em;
+}
+.perfhud__v {
+  color: var(--chart-ink);
+}
+
+/* --- Tape scanability layers (additive over App.css) ----------------------- */
+/* The base row grid lives in App.css; these are the tape-side layers.
+   All tints are color-mix of the theme ink, so every preset (paper, swiss…)
+   gets the same reading without hardcoding a palette.
+   NOTE on specificity: App.css/features.css bundle order is import-graph
+   dependent, so these rules carry `section.tape` prefixes to outrank the base
+   rules deterministically (the :not(:hover) keeps zebra clear of the hover). */
+
+/* Zebra: one faint step so the eye tracks a row across three numeric columns.
+   Scoped OFF the emphasis rows — is-large keeps its side-channel tint and
+   is-big its gutter bar; the stripe is never read as a data claim. */
+.tape__rows .tape__row:nth-child(even):not(.is-large):not(.is-big):not(:hover) {
+  background: color-mix(in srgb, var(--text) 3.5%, transparent);
+}
+
+/* Row-level hover twin of the HELD badge: the print under the cursor lifts one
+   step and its muted timestamp comes up to reading ink. */
+section.tape .tape__row:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+section.tape .tape__row:hover .tape__time {
+  color: var(--text-2);
+}
+
+/* Big-trade gutter bar takes the ROW's side channel (same hue family as the
+   chart's buy/sell ink): a big sell is red-barred, a big buy teal-barred —
+   the old fixed teal bar contradicted the sell row cue. 3px for read-at-a-
+   glance, weight stays from App.css. The *-bright variants separate the bar
+   from the dim is-large tint (they are the high-contrast ink in every theme,
+   including the light ones where "bright" is the deeper tone). */
+section.tape .tape__row.is-big {
+  box-shadow: inset 3px 0 0 var(--accent-bright, var(--accent));
+}
+section.tape .tape__row--sell.is-big {
+  box-shadow: inset 3px 0 0 var(--sell-bright, var(--sell));
+}
+section.tape .tape__row.is-big:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+/* First-run disclosures under the connect step: simulated data and on-disk recording. */
+.onboard__notes {
+  margin: var(--sp-3) 0 0;
+  padding-left: var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}

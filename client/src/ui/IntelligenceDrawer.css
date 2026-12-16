@@ -1,0 +1,716 @@
+/* 📡 Signals → https://194-242-56-10.sslip.io/m/gh */
+/**
+ * IntelligenceDrawer surfaces follow the active workspace theme.
+ */
+
+.intel-drawer {
+  width: min(520px, 94vw);
+  background: var(--bg-1);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+}
+
+.intel-drawer__header {
+  border-bottom: 1px solid var(--line);
+  padding: var(--sp-3, 12px) var(--sp-4, 16px);
+}
+
+.intel-drawer__title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.intel-drawer__badge {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--focus);
+}
+
+.intel-drawer__title {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.intel-drawer__tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--line);
+}
+
+.intel-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px 4px;
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast);
+}
+
+.intel-tab:hover {
+  color: var(--text);
+  background: var(--bg-2);
+}
+
+.intel-tab.is-active {
+  color: var(--focus);
+  border-bottom-color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 12%, var(--bg-2));
+}
+
+/* Opaque ink, not opacity: a faded hint fell below AA on the light grounds. */
+.intel-tab__hint {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.intel-drawer__context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px var(--sp-4, 16px);
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+
+.intel-drawer__target strong {
+  color: var(--focus);
+}
+
+.intel-filter-toggle {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.intel-filter-toggle.is-on {
+  color: var(--focus);
+  border-color: var(--focus);
+}
+
+.intel-drawer__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--sp-4, 16px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4, 16px);
+}
+
+.intel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.intel-section__tag {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+
+.intel-section__title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.intel-section__desc {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.intel-card {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono);
+}
+
+.intel-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+}
+
+.intel-card__sym {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.intel-card__form,
+.intel-card__speaker,
+.intel-card__tail {
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+}
+
+.intel-card__date {
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+}
+
+.intel-card__heading {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.intel-triggers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.intel-trigger-badge {
+  font-size: var(--fs-2xs);
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--sell) 8%, var(--bg-inset));
+  color: var(--sell);
+  border: 1px solid color-mix(in srgb, var(--sell) 35%, var(--line));
+}
+
+.intel-trigger-badge.is-warn {
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-inset));
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 35%, var(--line));
+}
+
+.intel-trigger-badge.is-alert {
+  background: color-mix(in srgb, var(--focus) 8%, var(--bg-inset));
+  color: var(--focus);
+  border-color: color-mix(in srgb, var(--focus) 35%, var(--line));
+}
+
+.intel-diff-box {
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  padding: 6px 8px;
+  font-size: var(--fs-2xs);
+  line-height: 1.45;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.diff-line--add {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
+  padding: 2px 4px;
+  border-radius: var(--r-1);
+}
+
+.diff-line--del {
+  color: var(--sell);
+  background: color-mix(in srgb, var(--sell) 8%, var(--bg-inset));
+  padding: 2px 4px;
+  border-radius: var(--r-1);
+  text-decoration: line-through;
+}
+
+.vocal-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  background: var(--bg-inset);
+  padding: 8px;
+  border-radius: var(--r-1);
+  margin-top: 4px;
+}
+
+.vocal-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vocal-metric__lbl {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.vocal-metric__val {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.vocal-metric__val.is-alert {
+  color: var(--sell);
+}
+
+.intel-card__amount {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.intel-card__recipient,
+.intel-card__politician {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.intel-card__desc {
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+  line-height: 1.35;
+}
+
+.intel-card__award-id,
+.intel-card__committee,
+.intel-card__amount-range {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.intel-card__side {
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+}
+
+.intel-card__side.is-purchase {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
+  color: var(--accent);
+}
+
+.intel-card__side.is-sale {
+  background: color-mix(in srgb, var(--sell) 8%, var(--bg-inset));
+  color: var(--sell);
+}
+
+.gex-summary-card {
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gex-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gex-stat__lbl {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+.gex-stat__val {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+
+.gex-stat__val.is-pos {
+  color: var(--accent);
+}
+
+.gex-stat__val.is-neg {
+  color: var(--sell);
+}
+
+.gex-stat__sub {
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+
+.gex-levels-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.gex-level-item {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--font-mono);
+}
+
+.gex-level-item.is-call {
+  border-left: 3px solid var(--accent);
+}
+
+.gex-level-item.is-put {
+  border-left: 3px solid var(--sell);
+}
+
+.gex-level-item.is-flip {
+  border-left: 3px solid var(--focus);
+}
+
+.gex-level-item__name {
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+
+.gex-level-item__px {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.gex-level-item__note {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.darkpool-card {
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: var(--font-mono);
+}
+
+.darkpool-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+
+.darkpool-ratio {
+  font-size: var(--fs-lg);
+  color: var(--text-2);
+}
+
+.darkpool-ratio.is-high {
+  color: var(--warn);
+}
+
+.darkpool-bar {
+  height: 6px;
+  background: var(--bg-3);
+  border-radius: var(--r-1);
+  overflow: hidden;
+}
+
+.darkpool-bar__fill {
+  height: 100%;
+  background: var(--warn);
+}
+
+.darkpool-details {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+
+.darkpool-flag {
+  font-size: var(--fs-sm);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.darkpool-flag-badge {
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+  font-weight: 700;
+  font-size: var(--fs-2xs);
+}
+
+.darkpool-flag-badge.is-accumulation {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
+  color: var(--accent);
+}
+
+.darkpool-flag-badge.is-distribution {
+  background: color-mix(in srgb, var(--sell) 8%, var(--bg-inset));
+  color: var(--sell);
+}
+
+.darkpool-flag-badge.is-neutral {
+  background: var(--bg-3);
+  color: var(--text-2);
+}
+
+.intel-jet-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.intel-jet-arrow {
+  color: var(--focus);
+  font-size: var(--fs-2xs);
+}
+
+.talent-card {
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: var(--font-mono);
+}
+
+.talent-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+
+.talent-delta {
+  font-size: var(--fs-lg);
+}
+
+.talent-delta.is-pos {
+  color: var(--accent);
+}
+
+.talent-delta.is-neg {
+  color: var(--sell);
+}
+
+.talent-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+
+.talent-badge {
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+  font-weight: 700;
+  font-size: var(--fs-2xs);
+}
+
+.talent-badge.is-active {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
+  color: var(--accent);
+}
+
+.talent-badge.is-freeze {
+  background: color-mix(in srgb, var(--sell) 8%, var(--bg-inset));
+  color: var(--sell);
+}
+
+.intel-drawer__macro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px var(--sp-4, 16px);
+  background: var(--bg-inset);
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+}
+
+.macro-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.macro-chip__lbl {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+
+.macro-chip__val {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.macro-chip__val.is-neg {
+  color: var(--sell);
+}
+
+.macro-regime-badge {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+}
+
+.macro-regime-badge.is-normal {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
+  color: var(--accent);
+}
+
+.macro-regime-badge.is-elevated {
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-inset));
+  color: var(--warn);
+}
+
+.macro-regime-badge.is-severe {
+  background: color-mix(in srgb, var(--sell) 8%, var(--bg-inset));
+  color: var(--sell);
+}
+.macro-regime-badge.is-unavailable,
+.macro-ticker__badge.is-unavailable {
+  background: var(--bg-2);
+  color: var(--text-3);
+  border: 1px solid var(--line-soft);
+}
+
+.intel-empty {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  padding: 12px;
+  text-align: center;
+  background: var(--bg-2);
+  border-radius: var(--r-1);
+}
+
+/* --- Institutional Stress Ticker (MACRO <GO>) in TopBar --- */
+.macro-ticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.macro-ticker__lbl {
+  color: var(--text-3);
+  font-weight: 700;
+  font-size: var(--fs-2xs);
+}
+
+.macro-ticker__item {
+  color: var(--text-2);
+}
+
+.macro-ticker__item strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.macro-ticker__item.is-neg strong {
+  color: var(--sell);
+}
+
+.macro-ticker__item.is-pos strong {
+  color: var(--accent);
+}
+
+.macro-ticker__div {
+  color: var(--line-2);
+}
+
+.macro-ticker__badge {
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: var(--r-1);
+}
+
+.macro-ticker__badge.is-normal {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
+  color: var(--accent);
+}
+
+.macro-ticker__badge.is-elevated {
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-inset));
+  color: var(--warn);
+}
+
+.macro-ticker__badge.is-severe {
+  background: color-mix(in srgb, var(--sell) 8%, var(--bg-inset));
+  color: var(--sell);
+}
+
+.tbtn.is-intel {
+  font-weight: 700;
+  color: var(--focus);
+  border-color: var(--focus);
+  background: var(--bg-2);
+}
+
+.tbtn.is-intel:hover {
+  background: var(--bg-3);
+  border-color: var(--focus);
+}
+
+/* Modules hidden because no source is connected: a quiet count, not a panel. */
+.intel-hidden {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+/* Windows High Contrast (forced colors): the active tab and filter lose their
+   author background, so they keep a system outline (WCAG 1.4.1). */
+@media (forced-colors: active) {
+  .intel-tab.is-active,
+  .intel-filter-toggle.is-on {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

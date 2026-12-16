@@ -1,0 +1,3003 @@
+/**
+ * FlowMap shell styles. Consumes the design tokens in ui/theme.css.
+ * The heatmap + panels are the star; this chrome frames them without crowding.
+ */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  /* UI chrome reads in the platform sans (--font-ui); DATA numerics are pinned
+     back to --font-mono per-rule (every rule that declares tabular-nums), so
+     numbers still align in terminal columns while labels modernize. */
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  /* Dynamic viewport where supported (Tauri/Chromium 108+): avoids the classic
+     bar-overflow void on height-constrained windows. The vh line above is the
+     fallback for anything older. */
+  height: 100dvh;
+  width: 100vw;
+}
+
+/* ============================================================================
+   TOP BAR — dual-market symbol search, venue, capability badges, mode, clock
+   ========================================================================= */
+
+.topbar {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  /* The bar wraps to a second row whenever its items do not fit, at any window
+     width, so no control is ever pushed off-window. The narrow-width block
+     further down drops secondary items first so that one row lasts as long as
+     it can. `min-height` keeps the one-row bar at its designed height. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--sp-3);
+  min-height: var(--topbar-h);
+  padding: 4px var(--sp-3);
+  /* Bezel wash: a theme-relative top stop. A fixed near-black stop smeared
+     across every light shell, so the top stop mixes --line into --bg-1:
+     midnight keeps its shipped stop (within one channel value) and light
+     themes get a subtle wash (paper 1.06:1, swiss 1.16:1). */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-1) 92%, var(--line) 8%) 0%, var(--bg-1) 100%);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  z-index: 30;
+}
+
+/* A hairline accent glow under the bar — a subtle "instrument is live" cue. */
+.topbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-glow), transparent);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* The script logotype (ui/Wordmark.tsx). It is an outlined SVG filled with
+   currentColor, so the colour is set here and the mark scales cleanly. The
+   glyphs carry swashes that overshoot the type box, hence the small horizontal
+   padding — without it the F's flourish clips against the window edge. */
+.topbar__brand {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.topbar__spacer {
+  flex: 1 1 auto;
+}
+
+.topbar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+/* --- venue / market indicator --- */
+.venue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  white-space: nowrap;
+}
+
+.venue__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.venue--crypto .venue__dot {
+  background: var(--accent);
+}
+.venue--equity .venue__dot {
+  background: var(--venue-equity);
+}
+.venue--sim .venue__dot {
+  background: var(--warn);
+}
+
+/* --- capability badges --- */
+.caps {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.cap {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.07em;
+  color: var(--text-2);
+  padding: 2px 6px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  white-space: nowrap;
+}
+
+.cap--depth {
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+/* Tape-tier chip: was a baked periwinkle + navy border that read 2.05:1 on
+   the light shells. `--accent-bright` is the theme's own
+   overlay-grade accent (registry-mirrored, unchanged) and clears 4.5:1 on
+   `--bg-2` in all 7 themes; the border follows the shared accent hairline. */
+.cap--tape {
+  color: var(--accent-bright);
+  border-color: var(--accent-line);
+}
+.cap--na {
+  color: var(--sell);
+  border-color: var(--sell-line);
+}
+.cap--synth {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-dim);
+}
+/* One step down from a real tier, but NOT fabricated: polled tape, inferred side,
+   and snapshot depth (a ccxt book re-read whole each tick). Amber ink on the bare
+   surface — visibly not the accent, visibly not the filled SYNTH badge. Declared
+   after .cap--depth / .cap--tape so the modifier wins when both classes apply. */
+.cap--caution {
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+/* Pre-Hello placeholder: present but inert, so the bar does not jump when the
+   real chips arrive. */
+.cap--pending {
+  color: var(--text-4);
+  border-color: var(--line);
+}
+
+/* --- connection status --- */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: background var(--t-fast), box-shadow var(--t-fast);
+}
+
+.status--live {
+  color: var(--accent);
+}
+.status--live .status__dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 0 var(--accent-glow);
+  animation: pulse 1.6s ease-out 3;
+}
+
+.status--connecting,
+.status--reconnecting {
+  color: var(--warn);
+}
+.status--connecting .status__dot,
+.status--reconnecting .status__dot {
+  background: var(--warn);
+  animation: pulse-warn 1.1s ease-out 3;
+}
+
+.status--closed,
+.status--idle {
+  color: var(--text-3);
+}
+.status--closed .status__dot {
+  background: var(--sell);
+}
+
+/* Replay was refused (1003 — no recording for this session): an honest amber
+   note beside the connection status, with the explanation in its tooltip. */
+.replay-unavailable {
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--r-1);
+  padding: 2px 7px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--accent-glow);
+  }
+  70% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@keyframes pulse-warn {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 50%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 4px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* --- clock (wall + stream ts) --- */
+.clock {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.clock__wall {
+  font-size: var(--fs-md);
+  color: var(--text-money);
+}
+.clock__stream {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+/* The zone abbreviation (GMT+3, UTC) reads as a unit label beside the wall time. */
+.clock__zone {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+}
+
+/* --- live / replay mode toggle (segmented) --- */
+.modeseg {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--bg-inset);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-2);
+}
+.modeseg__btn {
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: none;
+  border: none;
+  padding: 3px 10px;
+  border-radius: var(--r-1);
+  cursor: pointer;
+  transition: color var(--t-fast), background var(--t-fast);
+}
+.modeseg__btn:hover {
+  color: var(--text-2);
+}
+/* Active-mode ink: the shell ground token, not a baked near-black. `#06120f`
+   was tuned for the dark accents and read 2.75–3.76:1 on the light themes'
+   deepened accents. `--bg-1` clears the bar on all 7 accents
+   (paper 4.76, swiss 6.59, paper-deut 6.52; dark themes keep the shipped
+   dark-on-bright look: midnight 7.8, amber 9.1, contrast 11.4). */
+.modeseg__btn.is-on[data-mode='live'] {
+  color: var(--bg-1);
+  background: var(--accent);
+}
+.modeseg__btn.is-on[data-mode='replay'] {
+  color: var(--bg-1);
+  background: var(--warn);
+}
+
+/* --- generic top-bar icon/text button (rail toggle, settings) --- */
+.tbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+  padding: 4px 9px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
+}
+.tbtn:hover {
+  color: var(--text);
+  border-color: var(--line-2);
+}
+.tbtn.is-on {
+  color: var(--selection-ink);
+  border-color: var(--ui-accent);
+  background: var(--selection-bg);
+}
+
+/* PNG export button icon — filled with currentColor like the wordmark, so it
+   follows the button's hover / on states without extra rules. */
+.tbtn__icon {
+  display: block;
+  flex: 0 0 auto;
+}
+
+/* Refused-export note (snapshot null — lost GL context): the same calm amber
+   channel as the replay-unavailable chip, dismissible inline, never a toast. */
+.export-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--r-1);
+  padding: 2px 4px 2px 7px;
+  white-space: nowrap;
+}
+.export-note__close {
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  line-height: 1;
+  color: var(--warn);
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.export-note__close:hover {
+  color: var(--text);
+}
+
+/* ============================================================================
+   SYMBOL SEARCH
+   ========================================================================= */
+
+/* --- top-bar trigger (opens the centred palette) --- */
+.symsearch__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 232px;
+  height: 28px;
+  padding: 0 8px;
+  font-family: inherit;
+  color: var(--text-2);
+  background: var(--bg-inset);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: border-color var(--t-fast), box-shadow var(--t-fast);
+}
+.symsearch__trigger:hover {
+  border-color: var(--accent-line);
+}
+.symsearch__icon {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.symsearch__current {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: var(--fs-md);
+  letter-spacing: 0.04em;
+}
+.symsearch__kbd {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+}
+
+/* --- centred search modal (palette) --- */
+.sympal__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: start center;
+  padding-top: 12vh;
+  background: var(--scrim);
+  backdrop-filter: blur(2px);
+  animation: sympal-fade 0.12s ease-out;
+}
+@keyframes sympal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.sympal {
+  width: min(760px, 92vw);
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-dialog);
+  box-shadow: var(--shadow-drop);
+  overflow: hidden;
+  animation: sympal-rise 0.13s ease-out;
+}
+@keyframes sympal-rise {
+  from { opacity: 0; transform: translateY(-8px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.sympal__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.sympal__icon {
+  color: var(--text-3);
+  font-size: var(--fs-2xl);
+}
+.sympal__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: inherit;
+  font-size: var(--fs-2xl);
+  letter-spacing: 0.02em;
+  color: var(--text);
+  background: none;
+  border: none;
+  outline: none;
+}
+.sympal__input::placeholder {
+  color: var(--text-3);
+}
+.sympal__esc {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: none;
+  cursor: pointer;
+}
+/* --- venue scope bar (the ~106-venue selector lives behind this button) --- */
+.sympal__scope {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-inset);
+}
+.sympal__venuebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 8px;
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: border-color var(--t-fast), color var(--t-fast);
+}
+.sympal__venuebtn:hover,
+.sympal__venuebtn.is-on {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+.sympal__venuebtn-k {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.sympal__venuebtn-v {
+  font-size: var(--fs-md);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-money);
+}
+.sympal__venuebtn-c {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.sympal__scopenote {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+
+.sympal__body {
+  display: grid;
+  grid-template-columns: 1fr 230px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.sympal__list {
+  overflow-y: auto;
+  padding: 8px;
+  border-right: 1px solid var(--line);
+}
+.sympal__section {
+  padding: 6px 8px 4px;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+/* Column 3 holds either the sparkline (56px) or the depth chip; it is sized for
+   the widest honest tier, `L2-SNAPSHOT`, so a ccxt venue's rows stay one line. */
+.sympal__row {
+  display: grid;
+  grid-template-columns: 52px 1fr 78px 74px 62px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: var(--r-3);
+  cursor: pointer;
+}
+.sympal__row:hover,
+.sympal__row.is-active {
+  background: var(--bg-3);
+}
+.sympal__row.is-active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.sympal__grp {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 2px 0;
+  border-radius: var(--r-1);
+  color: var(--text-3);
+  border: 1px solid var(--line);
+}
+/* Group tags: theme channels. The baked pastels measured 1.6/2.0:1 on the
+   light shells (swiss 1.60 crypto, 1.97 equity); the equity blue is the
+   --venue-equity token, so it rides a 60/40 mix toward the theme ink (dark on
+   light shells, light on dark shells) and keeps its blue identity in both modes. */
+.sympal__grp--crypto { color: var(--accent-bright); border-color: color-mix(in srgb, var(--accent-bright) 40%, transparent); }
+.sympal__grp--equity { color: color-mix(in srgb, var(--venue-equity) 60%, var(--text)); border-color: color-mix(in srgb, var(--venue-equity) 45%, transparent); }
+.sympal__grp--sim { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.sympal__grp--all { color: var(--text-2); border-color: var(--line-2); }
+
+/* --- venue rows (same rhythm as a symbol row, minus the price columns) --- */
+.sympal__vrow {
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: var(--r-3);
+  cursor: pointer;
+}
+.sympal__vrow:hover,
+.sympal__vrow.is-active {
+  background: var(--bg-3);
+}
+.sympal__vrow.is-active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.sympal__vrow .sympal__sym {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.sympal__vmeta {
+  display: inline-flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+/* --- venue listing in flight (the opt-in slow path, seconds not ms) --- */
+.sympal__loading {
+  padding: 22px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-align: center;
+}
+.sympal__loadbar {
+  display: block;
+  width: 148px;
+  height: 2px;
+  margin: 0 auto 12px;
+  background: var(--line-2);
+  overflow: hidden;
+  position: relative;
+}
+.sympal__loadbar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  background: var(--accent);
+  animation: sympal-scan 1.05s ease-in-out 3;
+}
+@keyframes sympal-scan {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(238%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sympal__loadbar::after { animation: none; width: 100%; opacity: 0.45; }
+}
+.sympal__sym {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-money);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sympal__spark { width: 56px; height: 18px; }
+.sympal__caps { display: inline-flex; gap: 4px; }
+.sympal__px {
+  font-size: var(--fs-sm);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+.sympal__chg {
+  font-size: var(--fs-sm);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  color: var(--text-3);
+}
+/* Direction inks follow the theme channels (hardcoded teal/red read
+   1.6–2.5:1 on the light popovers — swiss measured 2.22/3.77). The BRIGHT
+   variants, because rows tint to `--bg-3` on hover/active, where the base
+   accent dips to 4.17:1 on paper (sell 4.22 midnight): bright clears 4.5:1
+   on every shell surface in all 7 themes. */
+.sympal__chg.is-up { color: var(--accent-bright); }
+.sympal__chg.is-down { color: var(--sell-bright); }
+.sympal__empty {
+  padding: 24px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  text-align: center;
+}
+/* A FAILED listing, deliberately NOT styled like .sympal__empty: an empty venue
+   is an answer (muted, unremarkable), a failed request is a fault we are asking
+   the user to retry. Amber ink + a rule, matching the .cap--caution language. */
+.sympal__failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 8px;
+  padding: 18px 16px;
+  text-align: center;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-1);
+  background: var(--warn-dim);
+}
+.sympal__failed-h {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--warn);
+}
+.sympal__failed-s {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-3);
+  max-width: 42ch;
+}
+.sympal__retry {
+  margin-top: 2px;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--warn);
+  padding: 4px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-1);
+  background: none;
+  cursor: pointer;
+}
+.sympal__retry:hover {
+  color: var(--text);
+  border-color: var(--warn);
+}
+.spark-up { stroke: var(--accent-bright); stroke-width: 1.4; }
+.spark-down { stroke: var(--sell-bright); stroke-width: 1.4; }
+
+/* preview panel */
+.sympal__preview {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+.sympal__pv-sym { font-size: var(--fs-2xl); font-weight: 700; color: var(--text); }
+.sympal__pv-mkt { font-size: var(--fs-2xs); color: var(--text-3); letter-spacing: 0.06em; margin-bottom: 6px; }
+.sympal__pv-px { font-family: var(--font-mono); font-size: var(--fs-3xl); font-variant-numeric: tabular-nums; }
+.sympal__pv-px.is-up, .sympal__pv-chg.is-up { color: var(--accent-bright); }
+.sympal__pv-px.is-down, .sympal__pv-chg.is-down { color: var(--sell-bright); }
+.sympal__pv-chg { font-family: var(--font-mono); font-size: var(--fs-md); font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+.sympal__pv-spark { width: 100%; height: 60px; margin: 4px 0 8px; }
+.sympal__pv-caps { display: flex; gap: 4px; flex-wrap: wrap; margin-top: auto; }
+.sympal__pv-note { font-size: var(--fs-sm); color: var(--text-3); }
+.sympal__pv-stale { font-size: var(--fs-2xs); color: var(--warn); margin-top: 6px; }
+
+.sympal__foot {
+  display: flex;
+  gap: 18px;
+  padding: 9px 16px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.sympal__foot kbd {
+  font-family: inherit;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  margin-right: 4px;
+}
+@media (max-width: 620px) {
+  .sympal__body { grid-template-columns: 1fr; }
+  .sympal__preview { display: none; }
+}
+
+/* ============================================================================
+   WORKSPACE — heatmap stage (dominant) + collapsible right rail
+   ========================================================================= */
+
+.workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+.stage {
+  position: relative;
+  --price-axis-w: 62px;
+  --time-axis-h: 22px;
+  --cvd-h: 96px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr var(--price-axis-w);
+  grid-template-rows: 1fr var(--time-axis-h);
+  grid-template-areas:
+    'viewport price'
+    'time corner';
+}
+
+/* CVD lower pane on → insert an aligned row between the chart and the time axis.
+   The pane shares the viewport's COLUMN, so its x transform matches pixel-for-pixel. */
+.stage--cvd {
+  grid-template-rows: 1fr var(--cvd-h) var(--time-axis-h);
+  grid-template-areas:
+    'viewport price'
+    'cvd cvdaxis'
+    'time corner';
+}
+
+.stage__viewport {
+  grid-area: viewport;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stage__viewport--volume {
+  --volume-strip-h: clamp(16px, 7%, 44px);
+}
+
+.stage__viewport .overlay-text {
+  height: 100%;
+}
+
+.stage__viewport--volume .gl-canvas,
+.stage__viewport--volume .overlay-text {
+  height: calc(100% - var(--volume-strip-h));
+}
+
+.cvd-pane {
+  grid-area: cvd;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.cvd-pane__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Why the CVD pane is empty or unmeasurable: a DOM line over the canvas. */
+.cvd-pane__status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 var(--sp-4);
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  pointer-events: none;
+}
+.cvd-corner {
+  grid-area: cvdaxis;
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+}
+
+/* --- closed-market banner — near-black, amber accent, unobtrusive --- */
+.closed-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-2);
+  background: color-mix(in srgb, var(--bg-inset) 90%, transparent);
+  box-shadow: var(--shadow-pop);
+  color: var(--warn);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.closed-banner__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 6px var(--warn);
+}
+.closed-banner__label {
+  text-transform: uppercase;
+}
+.closed-banner__countdown {
+  color: var(--text-2);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+/* Terminal no-feed refusal (server closed with 1003 — no feed exists for this
+   market at all): the closed banner's shape, but NEUTRAL. Amber says "wait for
+   the next open"; a dead market has nothing to wait for, so the dot is dim
+   slate without the glow and the label steps down from the warn channel. */
+.closed-banner--nofeed {
+  color: var(--text-2);
+  border-color: var(--line-2);
+}
+.closed-banner--nofeed .closed-banner__dot {
+  background: var(--text-3);
+  box-shadow: none;
+}
+
+/* --- in-chart live / follow affordance — bottom-centre popup --- */
+.livectl {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.livectl__chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--chart-ink-dim);
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border, var(--line));
+  border-radius: 999px;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+  transition: border-color var(--t-fast, 0.12s), color var(--t-fast, 0.12s), transform var(--t-fast, 0.12s);
+  font-variant-numeric: tabular-nums;
+}
+.livectl__chip:hover {
+  border-color: var(--accent-line);
+  transform: translateY(-1px);
+}
+.livectl__chip--live {
+  /* chart-region control: ride the theme's sell channel (the baked #ff5d5d
+     read ~2.6:1 on the light chart chip plates) */
+  color: var(--chart-sell);
+  border-color: color-mix(in srgb, var(--chart-sell) 50%, transparent);
+}
+.livectl__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--chart-sell);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--chart-sell) 70%, transparent);
+  animation: livectl-pulse 1.6s ease-in-out 3;
+}
+@keyframes livectl-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.price-axis {
+  grid-area: price;
+  border-left: 1px solid var(--chart-chip-border);
+  background: var(--chart-gutter-bg);
+  /* Control surface: wheel = price zoom, vertical drag = price scale,
+     dblclick = re-fit. `position: relative` anchors the AUTO chip; touch-action
+     stops a touchpad/touch drag from scrolling the page instead of scaling.
+     NOTE the gutter is assumed to share the GL canvas's HEIGHT exactly (the
+     .stage grid guarantees it, and gl/overlays/manager.ts relies on it) — adding
+     vertical padding or a horizontal border here silently breaks wheel anchoring. */
+  position: relative;
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+/* Price auto-scale chip — a SIBLING of the axis canvas, so its clicks never
+   reach the gutter's gesture listeners. Modelled on .panel__lock. */
+.axis-auto {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 2;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  line-height: 1;
+  padding: 3px 5px;
+  color: var(--text-3);
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast);
+}
+.axis-auto:hover {
+  color: var(--text-2);
+}
+.axis-auto.is-on {
+  color: var(--accent-bright);
+  border-color: var(--accent-line);
+}
+
+.time-axis {
+  grid-area: time;
+  border-top: 1px solid var(--chart-chip-border);
+  background: var(--chart-gutter-bg);
+}
+
+.stage__corner {
+  grid-area: corner;
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+}
+
+.axis-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--chart-bg, var(--bg));
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+}
+.gl-canvas:active {
+  cursor: grabbing;
+}
+
+/* ============================================================================
+   RIGHT RAIL — DOM ladder + tape
+   ========================================================================= */
+
+
+.right-rail {
+  /* Live tape/ladder mutations must not relayout the chart's sibling tree. */
+  contain: layout style;
+  flex: 0 0 var(--rail-w);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--bg-1);
+  overflow: hidden;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* A collapsed panel drops to its header height and RELEASES its flex-grow so the
+   sibling panel reclaims the freed rail space (instead of leaving a void). */
+.panel.is-collapsed {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.dom-ladder {
+  flex: 1 1 45%;
+  min-height: 150px;
+}
+
+.tape {
+  flex: 1 1 55%;
+  min-height: 140px;
+  border-bottom: none;
+}
+
+.panel__header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 26px;
+  padding: 0 var(--sp-3);
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+.panel__collapse {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  letter-spacing: 0.09em;
+  color: var(--text);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.panel__chevron {
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  width: 9px;
+}
+
+.panel__title {
+  font-weight: 600;
+}
+
+.panel__badge {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  padding: 1px 5px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+}
+
+.panel__badge--l2 {
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+/* Synthetic depth: amber, matching the heatmap's SYNTH ramp — reads as
+   "not real resting liquidity" wherever it appears. */
+.panel__badge--synth {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-dim);
+}
+
+/* Real but shallow (keyed L1 top-of-book): neutral, distinct from L2's teal. */
+.panel__badge--l1 {
+  color: var(--text-2);
+  border-color: var(--line-2);
+}
+
+.panel__badge--na {
+  color: var(--sell);
+  border-color: var(--sell-line);
+}
+
+/* Recorded depth density: a replay of a recorded book, in the caution tone (amber ink
+   on the bare surface), so it reads as provenance and not as a live tier. */
+.panel__badge--recorded-density {
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+.panel__lock {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  padding: 2px 6px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  cursor: pointer;
+}
+
+.panel__lock.is-on {
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+.panel__empty {
+  padding: 10px var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  letter-spacing: 0.04em;
+}
+
+/* --- DOM ladder rows --- */
+
+.ladder__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+}
+
+/* Spread separator: a dashed rule at the FRACTIONAL mid (between the best bid
+   and best ask rungs), so the spread reads as its own band even when the two
+   best rows sit several ticks apart. Positioned inline from the live mid row;
+   never a hard opaque hairline (44% ink) — a marker, not a grid edge. */
+.ladder__mid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 44%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ladder__row {
+  display: grid;
+  grid-template-columns: 1fr 62px 1fr;
+  align-items: stretch;
+  height: 17px;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* Row rhythm: a barely-there zebra band (theme ink at 3.5%) plus no divider on
+   the last rung, so the rungs read as a ladder instead of a grid. The best-quote
+   rules below overpaint the band with their own wash. */
+.ladder__row:nth-child(even) {
+  background-color: color-mix(in srgb, var(--text) 3.5%, transparent);
+}
+
+.ladder__row:last-child {
+  border-bottom-color: transparent;
+}
+
+.ladder__cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.ladder__cell--bid {
+  justify-content: flex-end;
+  padding-right: 6px;
+}
+
+.ladder__cell--ask {
+  justify-content: flex-start;
+  padding-left: 6px;
+}
+
+.ladder__bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  z-index: 0;
+  border-radius: 0;
+}
+
+/* A nonzero level never renders narrower than a 3px stub (a sub-1% size must
+   stay readable); genuinely empty levels keep width 0 and vanish. */
+.ladder__bar:not(.is-empty) {
+  min-width: 3px;
+}
+
+.ladder__bar--bid {
+  right: 0;
+  /* Depth histogram read (Bookmap depth rows): a bright cap on the
+     price-adjacent edge, solid body, soft tip — same token hue throughout. */
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--accent) 60%, transparent) 0,
+    var(--bid-bar) 2px,
+    color-mix(in srgb, var(--bid-bar) 55%, transparent) 100%
+  );
+}
+
+.ladder__bar--ask {
+  left: 0;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--sell) 60%, transparent) 0,
+    var(--ask-bar) 2px,
+    color-mix(in srgb, var(--ask-bar) 55%, transparent) 100%
+  );
+}
+
+.ladder__bar--profile {
+  left: 0;
+  background: color-mix(in srgb, var(--ui-accent) 34%, transparent);
+}
+
+.ladder__sz {
+  position: relative;
+  /* Above the depth bar (z0) AND the dashed spread rule (z2): a drifting mid
+     line under a LOCKED window must never overpaint a printed size. */
+  z-index: 3;
+  color: var(--text);
+  /* Readout plate: a size whose bar reaches it sat directly on the bar cap
+     (same hue at 60%), which measured 1.6–2.3:1 in EVERY theme (worst case
+     1.65 midnight … 2.31 swiss). The near-opaque shell ground puts
+     the glyph back on the chart surface — bid/ask inks clear 4.5:1 in all 7
+     themes even over the brightest cap (worst: paper bid 4.60). */
+  background: color-mix(in srgb, var(--bg-1) 96%, transparent);
+  border-radius: var(--r-1);
+  padding: 0 2px;
+  /* Halo in the panel ground so a coloured size stays crisply legible where it
+     overlaps its own depth bar (contrast over the bar, not just the row). */
+  text-shadow:
+    0 0 3px color-mix(in srgb, var(--bg-1) 90%, transparent),
+    0 0 1px color-mix(in srgb, var(--bg-1) 80%, transparent);
+}
+
+.ladder__cell--bid .ladder__sz {
+  color: var(--accent);
+}
+
+.ladder__cell--ask .ladder__sz {
+  color: var(--sell);
+}
+
+.ladder__px {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  background: var(--bg-inset);
+  border-left: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
+}
+
+.ladder__profile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+  overflow: hidden;
+}
+
+.ladder__profile .ladder__sz {
+  color: var(--text);
+}
+
+.ladder__row.is-bestbid {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent) 42%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.ladder__row.is-bestbid .ladder__px {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ladder__row.is-bestask {
+  background: color-mix(in srgb, var(--sell) 14%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--sell) 42%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--sell) 42%, transparent);
+}
+
+/* Row tracking for the eye: a whisper of paper under the cursor on ordinary
+   rungs only (the best-quote washes keep their semantic colour on hover). */
+.ladder__body .ladder__row:hover:not(.is-bestbid):not(.is-bestask) {
+  background-color: color-mix(in srgb, var(--text) 6.5%, transparent);
+}
+
+.ladder__row.is-bestask .ladder__px {
+  color: var(--sell);
+  font-weight: 600;
+}
+
+/* --- time & sales tape --- */
+
+.tape__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.tape__row {
+  display: grid;
+  /* time (fixed content) · price · size — the two numeric tracks are equal and
+     right-aligned so decimal points stack row-to-row (a pro tape read). */
+  grid-template-columns: auto 1fr 1fr;
+  gap: var(--sp-3);
+  align-items: center;
+  height: 16px;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  color: var(--text);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.tape__px,
+.tape__sz {
+  text-align: right;
+}
+
+.tape__time {
+  position: relative;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.tape__side {
+  display: inline-block;
+  margin-left: 5px;
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.tape__row--buy .tape__side {
+  color: var(--accent);
+}
+.tape__row--sell .tape__side {
+  color: var(--sell);
+}
+
+.tape__row--buy .tape__px,
+.tape__row--buy .tape__sz {
+  color: var(--accent);
+}
+
+.tape__row--sell .tape__px,
+.tape__row--sell .tape__sz {
+  color: var(--sell);
+}
+
+.tape__row--unknown .tape__px,
+.tape__row--unknown .tape__sz {
+  color: var(--text-3);
+}
+
+.tape__row.is-large {
+  font-weight: 700;
+}
+
+.tape__row--buy.is-large {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.tape__row--sell.is-large {
+  background: color-mix(in srgb, var(--sell) 12%, transparent);
+}
+
+/* Persisted big-trade threshold (settings.bigTradeUsd): a static accent bar in
+   the left gutter (inset shadow — no layout shift) plus weight on an already
+   AA pairing; the side colours of the row text are untouched. One calm
+   transition, no animation — the print itself is the event. */
+.tape__row.is-big {
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 var(--accent);
+  transition: background var(--t-fast);
+}
+
+/* Header chip counting the rows above the threshold ("3 big"). Accent = the
+   buy/live channel, matching the L2 depth badge it sits beside. */
+.tape__big {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+/* ============================================================================
+   TIMELINE MINIMAP + REPLAY TRANSPORT (bottom strip)
+   ========================================================================= */
+
+.timeline {
+  flex: 0 0 var(--timeline-h);
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: linear-gradient(0deg, color-mix(in srgb, var(--bg-1) 92%, var(--line) 8%) 0%, var(--bg-1) 100%);
+  border-top: 1px solid var(--line);
+  user-select: none;
+}
+
+/* The app version: the first item of the strip, on its bottom edge. */
+.timeline__version {
+  flex: 0 0 auto;
+  align-self: flex-end;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: var(--text-3);
+  white-space: nowrap;
+  user-select: text;
+}
+
+/* --- transport cluster --- */
+.transport {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: 0 0 auto;
+  min-width: 132px;
+}
+.transport:empty {
+  display: none;
+}
+
+.transport__play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  font-size: var(--fs-lg);
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
+}
+.transport__play:hover {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.transport__play.is-playing {
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+.speed-cycle {
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  min-width: 42px;
+  padding: 6px 9px;
+  color: var(--text);
+  background: var(--bg-inset);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast);
+}
+.speed-cycle:hover {
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+/* GO LIVE — mounted ONLY while the camera is scrolled back, so the live+following
+   case (the overwhelming majority) shows no control at all. Its slot is reserved
+   structurally by .transport's grid so its appearance cannot jitter the minimap. */
+.go-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 6px 9px;
+  color: var(--accent);
+  background: var(--bg-inset);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-2);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
+}
+.go-live:hover {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+/* Transport state pill — about the CAMERA (FOLLOWING / SCROLLED BACK), never
+   about feed health: the top bar's connection chip already owns that word. */
+.state-pill {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+  outline: none;
+}
+.state-pill--live-following {
+  color: var(--accent);
+}
+.state-pill--live-detached {
+  color: var(--warn);
+}
+.state-pill--replay-playing,
+.state-pill--replay-paused {
+  color: var(--text-2);
+}
+
+/* --- minimap + scrubber --- */
+.minimap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+}
+
+.minimap__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+.minimap__readout-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.minimap__readout-k {
+  color: var(--text-3);
+  text-transform: lowercase;
+}
+
+.minimap__readout {
+  color: var(--text-2);
+}
+
+.minimap__track {
+  position: relative;
+  height: 22px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  overflow: hidden;
+  /* faint time grid texture */
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent 47px,
+    var(--line-soft) 47px,
+    var(--line-soft) 48px
+  );
+}
+
+/* the loaded-extent fill */
+.minimap__extent {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
+}
+
+/* the current viewport window box */
+.minimap__window {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: -1px;
+  bottom: -1px;
+  min-width: 3px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-1);
+  box-shadow: 0 0 8px var(--accent-glow);
+  pointer-events: none;
+}
+.minimap--replay .minimap__extent {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--warn) 5%, transparent), color-mix(in srgb, var(--warn) 14%, transparent));
+}
+.minimap--replay .minimap__window {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border-color: var(--warn);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 50%, transparent);
+}
+
+/* replay seek scrubber over the track */
+.minimap__scrub {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.minimap__scrub:disabled {
+  cursor: default;
+}
+.minimap__scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 4px;
+  height: 26px;
+  margin-top: -6px;
+  background: var(--warn);
+  border: none;
+  border-radius: 0;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 70%, transparent);
+}
+.minimap__scrub:disabled::-webkit-slider-thumb {
+  background: var(--text-3);
+  box-shadow: none;
+}
+.minimap__scrub::-moz-range-thumb {
+  width: 4px;
+  height: 26px;
+  background: var(--warn);
+  border: none;
+  border-radius: 0;
+}
+.minimap__scrub::-webkit-slider-runnable-track {
+  height: 14px;
+  background: none;
+}
+
+/* ============================================================================
+   SETTINGS DRAWER
+   ========================================================================= */
+
+.drawer-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  backdrop-filter: blur(1.5px);
+  z-index: 50;
+  animation: fade-in 0.12s ease-out;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 340px;
+  max-width: 90vw;
+  background: var(--bg-1);
+  border-left: 1px solid var(--line-2);
+  box-shadow: var(--shadow-drop);
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  animation: slide-in 0.16s ease-out;
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.drawer__header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--topbar-h);
+  padding: 0 var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.drawer__title {
+  /* A real heading: reset the UA heading margin so the header keeps its height. */
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.drawer__close {
+  font-family: inherit;
+  font-size: var(--fs-lg);
+  color: var(--text-3);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--r-2);
+}
+.drawer__close:hover {
+  color: var(--text);
+  background: var(--bg-3);
+}
+
+/* Settings section label: an uppercase hairline heading that groups the
+   controls below it. It was an unstyled span, so the drawer had no structure. */
+.drawer__section {
+  display: block;
+  margin: var(--sp-4) 0 var(--sp-2);
+  padding-bottom: var(--sp-1);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* Drawer footer actions: ghost buttons that match the rest of the chrome. */
+.drawer__restore-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+.drawer__restore {
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  padding: var(--sp-2) var(--sp-3);
+  cursor: pointer;
+  transition: color var(--t-fast), background var(--t-fast), border-color var(--t-fast);
+}
+.drawer__restore:hover {
+  color: var(--text);
+  background: var(--bg-3);
+}
+/* The armed state of a destructive action reads as a warning, not as a link. */
+.drawer__restore.is-armed {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-dim);
+}
+
+.drawer__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  /* `overflow-y: auto` alone computes overflow-x to `auto`, so
+     an over-wide row became an undiscoverable horizontal scroll of the sheet.
+     Nothing in the drawer may scroll sideways. */
+  overflow-x: hidden;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.setting__label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.setting__value {
+  font-size: var(--fs-sm);
+  color: var(--ui-accent);
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+.setting__hint {
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+
+/* Free-form numeric setting (big-trade USD threshold): same well the ranges sit
+   in, wide enough for a 7-digit notional. */
+.setting__num {
+  width: 110px;
+  padding: 3px 7px;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--bg-inset);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-2);
+  outline: none;
+  transition: border-color var(--t-fast);
+}
+.setting__num:focus-visible {
+  border-color: var(--accent-line);
+}
+
+/* segmented radio group */
+.segrow {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--bg-inset);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-2);
+  width: fit-content;
+}
+.segrow__btn {
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+  background: none;
+  border: none;
+  padding: 4px 12px;
+  border-radius: var(--r-1);
+  cursor: pointer;
+  transition: color var(--t-fast), background var(--t-fast);
+}
+.segrow__btn:hover {
+  color: var(--text-2);
+}
+.segrow__btn.is-on {
+  color: var(--selection-ink);
+  background: var(--selection-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-accent);
+}
+
+/* The theme picker carries 7 options; measured at the 340px
+   drawer it was 408px wide and `Paper Deut` / `High Contrast` were clipped
+   behind the body's horizontal scroll. Drawer segment rows wrap at drawer
+   width instead — buttons keep their natural size, the row grows downward
+   when translations or option count demand it (kept scoped to the drawer so
+   the palette/toolbar segment rows are untouched). */
+.drawer .segrow {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.drawer .segrow__btn {
+  flex: 0 0 auto;
+}
+
+/* The tour hint is informative copy ("Esc hides this until
+   your next visit."), not decoration — the decorative --text-4 token measured
+   2.96:1 midnight / 2.88:1 paper. --text-3 is the smallest AA ink; the
+   doubled selector beats shell.css regardless of stylesheet order. The
+   watchlist recents label shares the same defect (watchlist.css:266). */
+.onboard__footer .onboard__hint,
+.watchlist__empty .watchlist__empty-label {
+  color: var(--text-3);
+}
+
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--bg-inset);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-1);
+  outline: none;
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  border: 2px solid var(--bg);
+  cursor: pointer;
+}
+.range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  border: 2px solid var(--bg);
+  cursor: pointer;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+.check__box {
+  width: 34px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line-2);
+  position: relative;
+  transition: background var(--t-fast), border-color var(--t-fast);
+}
+.check__box::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: transform var(--t-fast), background var(--t-fast);
+}
+.check.is-on .check__box {
+  background: var(--selection-bg);
+  border-color: var(--ui-accent);
+}
+.check.is-on .check__box::after {
+  transform: translateX(16px);
+  background: var(--ui-accent);
+}
+
+.drawer__divider {
+  height: 1px;
+  background: var(--line);
+  margin: 2px 0;
+}
+
+/* overlay toggle chips (reused inside the drawer) */
+.overlay-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.overlay-toggle {
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  padding: 4px 9px;
+  background: var(--bg-inset);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-1);
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
+}
+.overlay-toggle:hover {
+  color: var(--text);
+}
+.overlay-toggle.is-on {
+  color: var(--selection-ink);
+  border-color: var(--ui-accent);
+  background: var(--selection-bg);
+}
+
+/* ==========================================================================
+   Honesty tint, spread readout, accessibility,
+   reduced-motion, and micro-interaction feedback. Additive — layered after
+   the base rules so nothing above changes.
+   ========================================================================== */
+
+/* --- DOM ladder: honest two-sided spread + synthetic amber tint --- */
+.panel__spread {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+  padding: 1px 5px;
+  background: var(--bg-inset);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-1);
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+}
+
+/* Synthetic depth ladder: recolour the bid/ask bars amber so fabricated
+   volume-at-price reads as synthetic here exactly as it does on the heatmap.
+   Same depth-histogram shape as the real bars (cap→body→soft tip). */
+.dom-ladder--synth .ladder__bar--bid {
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--warn) 70%, transparent) 0,
+    color-mix(in srgb, var(--warn) 52%, transparent) 2px,
+    color-mix(in srgb, var(--warn) 28%, transparent) 100%
+  );
+}
+.dom-ladder--synth .ladder__bar--ask {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--warn) 70%, transparent) 0,
+    color-mix(in srgb, var(--warn) 52%, transparent) 2px,
+    color-mix(in srgb, var(--warn) 28%, transparent) 100%
+  );
+}
+.dom-ladder--synth .ladder__row.is-bestbid,
+.dom-ladder--synth .ladder__row.is-bestask {
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.dom-ladder--synth .panel__badge {
+  color: var(--warn);
+}
+
+/* --- Accessibility: a single visible focus ring on every interactive control
+   (WCAG 2.4.7). The base rules set `outline: none`; :focus-visible restores a
+   keyboard-only ring without affecting mouse users. --- */
+.tbtn:focus-visible,
+.modeseg__btn:focus-visible,
+.segrow__btn:focus-visible,
+.speeds__btn:focus-visible,
+.overlay-toggle:focus-visible,
+.panel__collapse:focus-visible,
+.panel__lock:focus-visible,
+.transport__play:focus-visible,
+.drawer__close:focus-visible,
+.drawer__restore:focus-visible,
+.check:focus-visible,
+.symrow:focus-visible,
+.symsearch__trigger:focus-visible,
+.sympal__esc:focus-visible,
+.sympal__venuebtn:focus-visible,
+.sympal__retry:focus-visible,
+.keyshelp__close:focus-visible,
+.range:focus-visible,
+.minimap__scrub:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-radius: var(--r-1);
+}
+/* The chart is a Tab stop: an outline (not a box-shadow) so the ring survives
+   Windows High Contrast, which strips author shadows. */
+.gl-canvas:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.sympal__input:focus-visible,
+.setting__num:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.range:focus-visible::-webkit-slider-thumb,
+.minimap__scrub:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+/* --- Micro-interactions: a consistent pressed nudge + hover feedback so no
+   control feels mushy (was absent app-wide). --- */
+.tbtn:active,
+.modeseg__btn:active,
+.speeds__btn:active,
+.overlay-toggle:active,
+.transport__play:active:not(:disabled),
+.panel__collapse:active,
+.panel__lock:active {
+  transform: translateY(0.5px);
+}
+.panel__collapse:hover,
+.panel__lock:hover {
+  color: var(--accent-bright);
+}
+.panel__collapse,
+.panel__lock,
+.drawer__close {
+  transition: color var(--t-fast), background var(--t-fast), border-color var(--t-fast);
+}
+
+/* --- Reduced motion: kill the status pulses, loading sweep and entrance transforms for
+   users who ask for it (WCAG 2.3.3); keep sub-150ms functional transitions. --- */
+@media (prefers-reduced-motion: reduce) {
+  .status__dot,
+  .status__dot--warn {
+    animation: none !important;
+  }
+  .dropdown,
+  .drawer,
+  .drawer-scrim,
+  .drawer__panel,
+  .keyshelp,
+  [class$='__menu'] {
+    animation: none !important;
+  }
+  /* The ladder's flash-on-quantity-change is decoration, not information (the
+     printed size carries the fact) — switch it off, keep the number. */
+  .ladder__sz {
+    animation: none !important;
+  }
+  .reconnect-banner__dot {
+    animation: none !important;
+  }
+  .livectl__dot {
+    animation: none !important;
+  }
+}
+
+/* --- Heatmap liquidity legend (self-documenting colour scale) --- */
+/* Pinned INSIDE the always-dark chart viewport: uses the FIXED chart-island
+   tokens (--chart-*, ui/theme.css), never theme ink. */
+.heat-legend {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: var(--sp-1) 3px;
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-1);
+  pointer-events: none;
+  user-select: none;
+  z-index: 3;
+}
+.heat-legend__bar {
+  width: 8px;
+  height: 92px;
+  border-radius: var(--r-1);
+  /* The gradient is painted inline by HeatLegend.tsx from the same stop list
+     gl/lut.ts rasterizes, so the legend always matches the heatmap ramp. */
+}
+.heat-legend__cap {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.04em;
+  color: var(--chart-ink-dim);
+}
+.heat-legend__tier {
+  margin-top: 2px;
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.08em;
+  color: var(--chart-ink-dim);
+}
+/* A snapshot book (not a native L2 feed) takes the caution ink, as the synthetic tier does. */
+.heat-legend__tier--caution {
+  color: var(--warn);
+}
+/* Depth-channel note ("bid depth" / "ask depth") under the tier tag. */
+.heat-legend__channel {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  color: var(--chart-ink);
+  white-space: nowrap;
+}
+/* Divergent (imbalance) legend: the side labels are longer than "more"/"less",
+   so give the column room and keep each cap on one line. */
+.heat-legend--divergent {
+  padding: var(--sp-1) var(--sp-2);
+}
+.heat-legend--divergent .heat-legend__cap {
+  white-space: nowrap;
+}
+.heat-legend--synth .heat-legend__tier {
+  color: var(--warn);
+}
+
+.heat-legend--divergent .heat-legend__bar {
+  border: 1px solid var(--chart-chip-border);
+}
+
+/* ==========================================================================
+   Degraded modes: WebGL2 fallback panel, root crash card, and the
+   narrow-window topbar behavior.
+   ========================================================================== */
+
+/* --- WebGL2 unavailable: the heatmap is dead but the app is not. Covers the
+   stage viewport only — top bar, rail, palette and settings stay usable. --- */
+.gl-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  background: var(--bg);
+}
+.gl-fallback__title {
+  color: var(--warn);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.gl-fallback__body {
+  max-width: 52ch;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.gl-fallback__details {
+  max-width: 64ch;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.gl-fallback__technical {
+  margin: 6px 0 0;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+.gl-fallback__copy-state {
+  min-height: 1em;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* --- Root error boundary card: any unrecovered render crash renders this
+   instead of React's silent full unmount (a bare void). --- */
+.app-crash {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background: var(--bg);
+  color: var(--text);
+}
+.app-crash__title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--warn);
+}
+.app-crash__detail {
+  max-width: 70ch;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+}
+.app-crash__reload,
+.app-crash__copy {
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-2);
+  padding: 6px 14px;
+  cursor: pointer;
+}
+.app-crash__reload:hover,
+.app-crash__copy:hover {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+/* --- Topbar at narrow widths. The natural bar width is ~1.6–1.8k px with the
+   macro ticker and every capability chip. `.topbar` wraps when its items do
+   not fit, so nothing clips off-window; the steps below keep it on one row for
+   as long as possible. Stepped de-scoping: the macro ticker first (the MACRO
+   footer of the Research drawer carries the same values), then the TAPE and
+   SIDE capability chips, then the search width + ⌘K hint, then the wordmark,
+   then the Settings word and the SIM chip, and the secondary clock lines. The depth-tier chip (the fidelity claim, also
+   carried by the venue title) stays visible; the pending placeholder too. --- */
+@media (max-width: 1680px) {
+  .topbar .macro-ticker {
+    display: none;
+  }
+}
+@media (max-width: 1400px) {
+  .caps .cap:not(.cap--depth):not(.cap--synth):not(.cap--na):not(.cap--pending) {
+    display: none;
+  }
+}
+@media (max-width: 1360px) {
+  .symsearch__trigger {
+    width: 150px;
+  }
+  .symsearch__kbd {
+    display: none;
+  }
+}
+@media (max-width: 960px) {
+  .clock__et,
+  .clock__zone,
+  .clock__stream {
+    display: none;
+  }
+  .clock__wall {
+    font-size: var(--fs-sm);
+  }
+}
+@media (max-width: 1230px) {
+  .topbar__brand {
+    display: none;
+  }
+}
+/* The Settings button keeps its gear and its accessible name; only the visible
+   word goes. The SIM chip repeats the venue pill and the banner on the chart. */
+@media (max-width: 1080px) {
+  .tbtn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .topbar__sim {
+    display: none;
+  }
+}
+
+/* --- Tape hover-pause indicator: the list freezes on hover so a row can be
+   read; without this badge that read like a stuck feed. Amber = the caution
+   channel, matching the panel badge language. --- */
+.tape__held {
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+/* --- Settings drawer keyboard reference (static, code-verified bindings) --- */
+.keysheet {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.keysheet__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.keysheet__keys {
+  font-family: inherit;
+  flex: 0 0 118px;
+  text-align: right;
+  color: var(--text-2);
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-inset);
+  white-space: nowrap;
+}
+.keysheet__action {
+  color: var(--text-3);
+}
+/* A bare-key row while the single-key switch is off: the binding is dimmed and tagged
+   with the text "(off)", so the state never rests on colour alone. */
+.keysheet__row.is-off .keysheet__keys {
+  color: var(--text-3);
+  border-style: dashed;
+}
+.keysheet__row.is-off .keysheet__action {
+  color: var(--text-4);
+}
+.keysheet__off {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   Ladder change flash, reconnect banner, `?` shortcuts overlay, palette
+   Recent section, and small-screen rail fix.
+   ========================================================================= */
+
+/* --- DOM ladder: flash a size cell when its quantity CHANGES. The JSX keys the
+   `.ladder__sz` span by the size value, so React remounts it exactly when the
+   quantity changes and this one-shot animation replays — no timers, no rAF, and
+   an unchanged level stays perfectly silent. `prefers-reduced-motion` disables
+   it (see the media query above); the printed number carries the fact anyway.
+   The pulse is a RING + GLOW around the readout plate, never a background
+   fill: a fill would replace the plate mid-flash and leave the glyph bare on
+   its own depth bar (measured 1.7–2.2:1 during the 0.45 s window). --- */
+.ladder__sz {
+  animation: ladder-flash 0.45s ease-out;
+}
+@keyframes ladder-flash {
+  0% {
+    box-shadow: 0 0 7px color-mix(in srgb, var(--ui-accent) 45%, transparent);
+    outline: 1px solid color-mix(in srgb, var(--ui-accent) 90%, transparent);
+    outline-offset: -1px;
+  }
+  100% {
+    box-shadow: 0 0 7px transparent;
+    outline: 1px solid transparent;
+    outline-offset: -1px;
+  }
+}
+
+/* --- Reconnect banner: the one connection state that was only readable in the
+   top-bar chip, promoted to a slim overlay over the stage while the socket is
+   down and a reconnect is in flight. Amber = the caution channel. --- */
+.reconnect-banner {
+  position: absolute;
+  top: var(--sp-3);
+  left: 50%;
+  transform: translateX(-50%);
+  /* Above the chart startup gate (z-index 20, ui/ChartStartupGate.css): the gate covers the
+     stage while the feed reconnects, and the Retry action must stay reachable. */
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.03em;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--bg-1) 92%, transparent);
+  border: 1px solid var(--warn-line);
+  border-radius: 999px;
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  animation: reconnect-drop 0.16s ease-out;
+}
+@keyframes reconnect-drop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.reconnect-banner__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  animation: reconnect-pulse 1.1s ease-in-out 3;
+}
+@keyframes reconnect-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* "retry now" — the only interactive thing on an otherwise pointer-events:none
+   banner, so it re-enables the pointer itself. Amber-on-scrim like the banner
+   text; hover lifts to the label colour for a readable AA state. */
+.reconnect-banner__retry {
+  pointer-events: auto;
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.05em;
+  color: var(--warn);
+  background: none;
+  border: 1px solid var(--warn-line);
+  border-radius: 999px;
+  padding: 1px 8px;
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast);
+}
+.reconnect-banner__retry:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.reconnect-banner__retry:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+/* Terminal states (protocol mismatch, refused subscription): no retry, so the
+   banner takes pointer events for text selection and reads as a notice. */
+.reconnect-banner--fatal {
+  max-width: min(90%, 72ch);
+  padding: 8px 14px;
+  border-radius: var(--r-2);
+  color: var(--text);
+  line-height: 1.45;
+  pointer-events: auto;
+  user-select: text;
+}
+
+/* --- `?` shortcuts overlay: a small centred dialog reusing the drawer's
+   `.keysheet` rows, so the two surfaces share one visual language. --- */
+.keyshelp__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim);
+}
+.keyshelp {
+  width: min(430px, 92vw);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-dialog);
+  box-shadow: var(--shadow-drop);
+  overflow: hidden;
+  animation: keyshelp-rise 0.13s ease-out;
+}
+@keyframes keyshelp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.keyshelp__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.keyshelp__title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+}
+.keyshelp__close {
+  border: 1px solid var(--line);
+  background: var(--bg-inset);
+  color: var(--text-2);
+  border-radius: var(--r-1);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.keyshelp__sheet {
+  padding: 10px 14px;
+  overflow-y: auto;
+}
+.keyshelp__foot {
+  display: flex;
+  gap: 18px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-2xs);
+  color: var(--text-3);
+}
+.keyshelp__foot kbd {
+  font-family: inherit;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  margin-right: 2px;
+}
+
+/* --- Palette Recent section: same section-label language as "Top movers
+   today", with a small marker dot so it reads as history, not ranking. --- */
+.sympal__section[data-testid='recent-section'] {
+  color: var(--accent);
+}
+
+/* --- ≤700px: the 260px rail starves the stage on small windows; slim it. --- */
+@media (max-width: 700px) {
+  /* On the element, not the :root variable: theme.css owns --rail-w and its
+     load order would out-cascade an App.css :root override. */
+  .right-rail {
+    flex-basis: 200px;
+  }
+  .sympal {
+    width: min(760px, 96vw);
+  }
+}
+
+/* --- ≤960px (or short viewports): the rail is a flex column
+   whose panels carry CSS min-heights (watchlist auto + ladder 150px + tape
+   140px). On small windows those exceed the rail, and with `overflow:hidden`
+   the excess was unreachable: measured 100px cut at 620×480 with a populated
+   watchlist (the whole T&S body below its header), 18px even with an empty
+   watchlist. Let the RAIL scroll so every panel stays reachable; layouts that
+   fit (960/720, tall windows) overflow nothing, so no scrollbar appears and
+   their geometry is unchanged. (This block owns only `.right-rail` overflow.) --- */
+@media (max-width: 960px), (max-height: 560px) {
+  .right-rail {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* ============================================================================
+   PRINT STYLESHEET
+
+   Without this block, print media kept the dark theme: a midnight sheet printed
+   as a near-black page (full-viewport mean luma 25.5, 88.9% of pixels below
+   luma 40), or, with background graphics off, as light ink at ~1.2:1 on white.
+   Interactive chrome printed with it in every theme.
+
+   Three moves, all print-only (screen rendering stays byte-identical):
+
+   1. FORCE THE LIGHT TOKEN SET. A neutral light token set is re-declared on
+      <html> at `:root:root[...]` specificity, which beats the theme blocks in
+      themes.css regardless of import order, so the DOM chrome (topbar, panels,
+      legends, gutters) prints dark-on-light in every theme.
+
+   2. INVERT THE DARK CHART. The GL canvas keeps painting its theme ramp (CSS
+      cannot recolor canvas pixels), so everywhere the chart ground is DARK —
+      a dark theme with `colormap: theme`, or a fixed flow/inferno/classic
+      ramp under ANY theme (the active theme ground) — the whole
+      canvas stack prints through `invert(1) hue-rotate(180deg)`: the classic
+      light-paper transform. Hue is preserved, lightness flips, so the field
+      prints light with dark liquidity bands and dark price/axis ink instead of
+      burning a black page. HeatLegend's gradient bar and ChartLegend's
+      swatches take the same filter so the key still matches the field it
+      describes (a light swatch on a light plate would be invisible).
+
+   3. STRIP THE CONTROLS. Buttons and inputs never print; transport, drawers,
+      scrims, palettes, onboarding, toasts, HUD and transient banners are
+      display:none. What frames the sheet: topbar (brand / venue / symbol /
+      caps / status / clock), the stage with axes + both legends, the rail
+      panels, and the timeline readout.
+
+   @page margin 10mm = sane paper margins.
+   ========================================================================= */
+
+@page {
+  margin: 10mm;
+}
+
+@media print {
+  /* --- 1) the paper token set: the print sheet prints the paper theme, so a PDF or
+     printed chart matches the screen. Values are copied from themes.css [data-theme='paper'];
+     cssAccessibility.test.ts holds them equal. ---- */
+  :root:root,
+  :root:root[data-theme] {
+    --bg: #FFF4DC;
+    --bg-1: #F3E2BA;
+    --bg-2: #EEDBAD;
+    --bg-3: #E5CC9B;
+    --bg-inset: #FFFAED;
+    --scrim: rgba(42, 30, 10, 0.4);
+    --line: #AD8952;
+    --line-2: #584124;
+    --line-soft: color-mix(in srgb, var(--line) 42%, transparent);
+    --text: #352818;
+    --text-2: #47351E;
+    --text-3: #584124;
+    --text-4: #6A5435;
+    --text-money: #352818;
+    --accent: #176149;
+    --accent-bright: #176149;
+    --accent-dim: color-mix(in srgb, var(--accent) 10%, var(--bg-2));
+    --accent-line: color-mix(in srgb, var(--accent) 52%, var(--line));
+    --accent-glow: color-mix(in srgb, var(--accent) 34%, transparent);
+    --sell: #982F32;
+    --sell-bright: #982F32;
+    --sell-dim: color-mix(in srgb, var(--sell) 10%, var(--bg-2));
+    --sell-line: color-mix(in srgb, var(--sell) 52%, var(--line));
+    --warn: #765012;
+    --warn-dim: color-mix(in srgb, var(--warn) 10%, var(--bg-2));
+    --warn-line: color-mix(in srgb, var(--warn) 52%, var(--line));
+    --replay: var(--warn);
+    --live: var(--accent);
+    --chart-bg: #FFF4DC;
+    --chart-ink: #352818;
+    --chart-ink-dim: #584124;
+    --chart-chip-bg: #EEDBAD;
+    --chart-chip-border: #AD8952;
+    --chart-accent: #7D4812;
+    --chart-gutter-bg: #EEDBAD;
+    --chart-grid: #584124;
+    --chart-axis: #584124;
+    --chart-price: #352818;
+    --chart-sell: #982F32;
+    --chart-warn: #765012;
+    color-scheme: light;
+  }
+
+  /* --- 2) dark-ground charts print through the light-paper transform ------- */
+  :root:root[data-theme='midnight'] :is(.stage canvas, .heat-legend__bar, .chart-legend__line, .chart-legend__dot),
+  :root:root[data-theme='amber'] :is(.stage canvas, .heat-legend__bar, .chart-legend__line, .chart-legend__dot),
+  :root:root[data-theme='sea'] :is(.stage canvas, .heat-legend__bar, .chart-legend__line, .chart-legend__dot),
+  :root:root[data-theme='contrast'] :is(.stage canvas, .heat-legend__bar, .chart-legend__line, .chart-legend__dot) {
+    filter: invert(1) hue-rotate(180deg);
+  }
+
+  /* Keep the legend key actual ink: solid swatches and the ramp gradient are
+     CSS paints the browser may drop in economy ink mode. */
+  .heat-legend__bar,
+  .chart-legend__line,
+  .chart-legend__dot,
+  .venue__dot,
+  .status__dot,
+  .closed-banner__dot {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* --- 3) interactive chrome never prints --------------------------------- */
+  button,
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+  .transport,
+  .modeseg,
+  .overlay-toggles,
+  .symsearch__kbd,
+  .export-note,
+  .perfhud,
+  .livectl,
+  .draw-toolbar,
+  .indi-picker,
+  .measure,
+  .crosshair,
+  .alerts-pop,
+  .sympal,
+  .sympal__backdrop,
+  .drawer,
+  .drawer-scrim,
+  .onboard,
+  .onboard__scrim,
+  .keyshelp,
+  .keyshelp__backdrop,
+  .about,
+  .about__backdrop,
+  .replay-picker,
+  .replay-picker__backdrop,
+  .option-chain,
+  .option-chain__backdrop,
+  .app-notices,
+  .toasts,
+  .reconnect-banner {
+    display: none !important;
+  }
+
+  /* The closed-market banner is status, not chrome — keep it, but as a plain
+     light plate on the print ground instead of its near-black one. */
+  .closed-banner {
+    background: var(--bg-1);
+    border-color: var(--warn-line);
+    box-shadow: none;
+  }
+  .closed-banner__dot {
+    box-shadow: none;
+  }
+}
+
+/* ============================================================================
+   POLISH — motion, focus, scrollbars, row entrances
+   ========================================================================= */
+/* A restrained pass: nothing moves that isn't data entering the panel, every
+   animation is sub-200ms on the shared decelerating curve, and everything
+   honors prefers-reduced-motion. The GL heatmap's eased live-edge scroll and
+   price glide are driven from JS: the renderer reads the same preference and
+   snaps instead of easing (gl/renderer.ts, gl/normalize.ts, gl/follow.ts),
+   so these CSS queries need not cover them. */
+
+/* --- keyboard focus: a calm accent ring, never the browser default --- */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.tbtn:disabled,
+.panel__lock:disabled,
+.transport__play:disabled,
+.speed-cycle:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* --- scrollbars: thin, theme-tinted, quiet until hovered --- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: var(--r-1);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--line-2);
+  background-clip: content-box;
+}
+
+/* --- tape: new prints settle in from above (React keys by trade id, so only
+   genuinely NEW rows mount and animate; scrolled rows never re-run it).
+   DOM ladder rows stay stationary on mid-price shifts to avoid jitter. --- */
+.tape__row {
+  animation: fm-row-in var(--t-fast) both;
+}
+
+@keyframes fm-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tape__row,
+  .ladder__row,
+  .ladder__sz {
+    animation: none;
+  }
+}
+
+/* Compact terminal previews: the resolved chart and heatmap colors are the content. */
+.appearance-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; width:100%; }
+.appearance-choice { display:flex; flex-direction:column; min-width:0; gap:4px; padding:6px; text-align:left; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:var(--r-1); cursor:pointer; font:inherit; }
+.appearance-choice:hover { border-color:var(--ui-accent); }
+.appearance-choice.is-on { border-color:var(--ui-accent); box-shadow:inset 0 0 0 1px var(--ui-accent); }
+.appearance-choice:focus-visible { outline:2px solid var(--focus); outline-offset:3px; }
+.appearance-choice:disabled { opacity:.6; cursor:default; }
+.appearance-choice__name { display:flex; justify-content:space-between; gap:4px; width:100%; font-size:var(--fs-md); line-height:1.2; }
+.appearance-choice__name > span { color:var(--ui-accent); font-weight:700; }
+.appearance-choice__hint { font-size:var(--fs-sm); line-height:1.25; color:var(--text-2); overflow-wrap:anywhere; }
+.theme-preview { display:block; width:100%; height:auto; aspect-ratio:144 / 64; border:1px solid var(--line); }
+.palette-preview { display:block; width:100%; height:14px; border:1px solid var(--line); }
+
+/* --- Windows High Contrast (forced colors): author backgrounds and box-shadows are
+   stripped, so selected and on states keep an outline from the system palette
+   (WCAG 1.4.1, 1.4.11). The switch opts out of forcing, so its track and knob stay visible. --- */
+@media (forced-colors: active) {
+  .segrow__btn.is-on,
+  .tbtn.is-on,
+  .overlay-toggle.is-on,
+  .modeseg__btn.is-on,
+  .appearance-choice.is-on,
+  .axis-auto.is-on,
+  .panel__lock.is-on,
+  .sympal__row.is-active,
+  .sympal__vrow.is-active,
+  .sympal__venuebtn.is-on,
+  .watchlist__row.is-active,
+  .talent-badge.is-active,
+  .desk-toolbar button[aria-pressed='true'],
+  .desk-window button[aria-pressed='true'],
+  .market-strip__windows button[aria-pressed='true'],
+  .replay-picker button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .check__box,
+  .check__box::after {
+    forced-color-adjust: none;
+  }
+  .check.is-on .check__box {
+    border-color: Highlight;
+  }
+  .check.is-on .check__box::after {
+    background: Highlight;
+  }
+  .gl-canvas:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

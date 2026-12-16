@@ -1,0 +1,152 @@
+/* 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh */
+/* Crosshair overlay (trading-terminal look). The wrapper sits over the
+   canvas and never eats pointer events — the GL canvas keeps the gestures. */
+
+.crosshair {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  overflow: hidden;
+}
+
+/* Thin cursor lines — 1px, low-alpha chart-accent so structure stays readable
+   under them; the solid first declaration is the pre-color-mix fallback. */
+.crosshair__vline,
+.crosshair__hline {
+  position: absolute;
+  background: var(--chart-accent);
+  background: color-mix(in srgb, var(--chart-accent) 55%, transparent);
+}
+
+.crosshair__vline {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform: translateX(-0.5px);
+}
+
+.crosshair__hline {
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-0.5px);
+}
+
+/* Compact readout box on the theme chip tokens, monospace numerics. */
+.crosshair__box {
+  position: absolute;
+  min-width: 132px;
+  padding: 6px 8px;
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-chip-border);
+  border-radius: var(--r-1);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--chart-ink);
+}
+
+/* Header row carrying the depth-source provenance tag. */
+.crosshair__line--head {
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--chart-chip-border);
+}
+
+/* Institutional on-edge crosshair coordinate pills pinned to the right/bottom plot edges. */
+.crosshair__edge-pill {
+  position: absolute;
+  padding: 1px 6px;
+  background: var(--chart-chip-bg);
+  border: 1px solid var(--chart-accent);
+  border-radius: var(--r-1);
+  color: var(--chart-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: var(--shadow-pop);
+}
+
+.crosshair__edge-pill--price {
+  right: 2px;
+  transform: translateY(-50%);
+}
+
+.crosshair__edge-pill--time {
+  bottom: 2px;
+  transform: translateX(-50%);
+}
+
+.crosshair__tag {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  letter-spacing: 0.06em;
+  color: var(--chart-ink-dim);
+}
+
+/* Amber SYNTH tag: synthetic depth must never read as real.
+   Chart-owned ink: matches the chip plate pinned by a fixed colormap ramp. */
+.crosshair__tag--synth {
+  color: var(--chart-warn);
+  font-weight: 600;
+}
+
+/* Snapshot depth (a polled book, not a native L2 feed): the same amber ink, unfilled. */
+.crosshair__tag--caution {
+  color: var(--chart-warn);
+}
+
+.crosshair__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  white-space: nowrap;
+}
+
+.crosshair__line--dim {
+  color: var(--chart-ink-dim);
+}
+
+.crosshair__key {
+  color: var(--chart-ink-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: var(--fs-xs);
+}
+
+.crosshair__key--bid {
+  color: var(--chart-accent);
+}
+
+.crosshair__key--ask {
+  color: var(--chart-sell);
+}
+
+.crosshair__val {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  text-align: right;
+}
+
+.crosshair__val--price {
+  color: var(--chart-ink);
+  font-weight: 600;
+}
+
+.crosshair__val--bid {
+  color: var(--chart-accent);
+}
+
+.crosshair__val--ask {
+  color: var(--chart-sell);
+}
+
+/* Synthetic sizes rendered amber so SYNTH depth never reads as real. */
+.crosshair__val--synth {
+  color: var(--chart-warn);
+}

@@ -1,0 +1,458 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+/**
+ * OverlayManager tests (clear APIs + z-order + cursors).
+ *
+ * jsdom has no canvas: every `<canvas>` gets a per-canvas recording 2D context
+ * (the mockGL pattern) and the GL side uses the shared fake from mockGL.ts —
+ * which is all the manager's GL usage needs (shader link + buffer/VAO no-ops).
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { OverlayManager, type OverlayDrawContext } from './manager';
+import { makeFakeGL } from '../mockGL';
+import { t } from '../../i18n';
+import { PriceLine } from './priceLine';
+import { VOLBAR_HEIGHT_FRAC } from './volbars';
+import { Profile } from './profile';
+import { ViewWorker } from '../viewWorker';
+import type { ViewResult } from '../viewWorkerEngine';
+import { MsgType, MODE_L2, type BarColumn, type BBO, type Marker, type Trade } from '../../proto/types';
+
+interface Rec2D {
+  ctx: CanvasRenderingContext2D;
+  clears: Array<[number, number, number, number]>;
+}
+
+/** Install a per-canvas recording 2D context; returns a lookup + restore. */
+function install2D(): { rec: (c: HTMLCanvasElement) => Rec2D; restore: () => void } {
+  const byCanvas = new WeakMap<HTMLCanvasElement, Rec2D>();
+  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    function mockGetContext(this: HTMLCanvasElement, kind: string) {
+      if (kind !== '2d') return null;
+      let found = byCanvas.get(this);
+      if (!found) {
+        const clears: Array<[number, number, number, number]> = [];
+        const target: Record<string, unknown> = {
+          measureText: () => ({ width: 42 }),
+          createLinearGradient: () => ({ addColorStop: () => undefined }),
+          clearRect: (x: number, y: number, w: number, h: number) => {
+            clears.push([x, y, w, h]);
+          },
+        };
+        const ctx = new Proxy(target, {
+          get(t, prop) {
+            return Reflect.has(t, prop) ? Reflect.get(t, prop) : () => undefined;
+          },
+          set(t, prop, value) {
+            Reflect.set(t, prop, value);
+            return true;
+          },
+        }) as unknown as CanvasRenderingContext2D;
+        found = { ctx, clears };
+        byCanvas.set(this, found);
+      }
+      return found.ctx as never;
+    } as unknown as HTMLCanvasElement['getContext'],
+  );
+  return { rec: (c) => byCanvas.get(c)!, restore: () => spy.mockRestore() };
+}
+
+function bar(col: number, close: number): BarColumn {
+  return {
+    col_seq: col,
+    c: close,
+    vwap_num_cum: close,
+    vwap_den_cum: 1,
+    cvd_cum: 0,
+  } as unknown as BarColumn;
+}
+
+function drawCtx(): OverlayDrawContext {
+  return {
+    view: { colOffset: 0, colScale: 8, rowOffset: 0, rowScale: 8 },
+    dims: { drawW: 640, drawH: 480, cssW: 640, cssH: 480 },
+    dpr: 1,
+    resident: { oldest: 0, newest: 8 },
+    capability: null,
+    time: { anchorSeq: 8, anchorT0Ns: 2_000_000_000n, dtNs: 250_000_000 },
+    price: { p0: 100, step: 0.5 },
+    columnArrays: () => null,
+    newestArrays: null,
+  };
+}
+
+type Internals = {
+  priceLine: PriceLine;
+  profile: Profile;
+  text: { canvas: HTMLCanvasElement };
+  cvd: { size: number };
+};
+
+describe('OverlayManager (fake GL + recording 2D)', () => {
+  let harness: ReturnType<typeof install2D>;
+  let manager: OverlayManager;
+  let textCanvas: HTMLCanvasElement;
+  let priceCanvas: HTMLCanvasElement;
+  let timeCanvas: HTMLCanvasElement;
+
+  function internals(): Internals {
+    return manager as unknown as Internals;
+  }
+
+  beforeEach(() => {
+    harness = install2D();
+    manager = new OverlayManager(makeFakeGL(), document.createElement('canvas'));
+    priceCanvas = document.createElement('canvas');
+    timeCanvas = document.createElement('canvas');
+    manager.attachAxes(priceCanvas, timeCanvas);
+    textCanvas = internals().text.canvas;
+  });
+
+  afterEach(() => {
+    harness.restore();
+    vi.restoreAllMocks();
+  });
+
+  it('retires recorded BBO at a new interval and never falls back to crossed density', () => {
+    const cap = { depth: 'L2', depth_provenance: 'recorded-density' };
+    const price = { p0: 60_000, step: .5 };
+    const bid = Float32Array.of(0, 0, 2, 0), crossedAsk = Float32Array.of(0, 3, 0, 0);
+    const book = (t: bigint): void => manager.onRecordedBook({ type: MsgType.BOOK_UPDATE, epoch: 0,
+      col_seq: Number(t), t0_ns: t, mode: MODE_L2, final: false, bid, ask: crossedAsk });
+    const effective = () => manager.effectiveBboForTest(cap, price, { bid, ask: crossedAsk });
+    book(1n); // initially crossed snapshot: no channel, no derived inside
+    expect(effective()).toBeNull();
+    book(2n);
+    manager.onBbo({ type: MsgType.BBO, ts_ns: 2n, bid_px: 60_001, bid_sz: 2, ask_px: 60_001.5, ask_sz: 3 });
+    expect(effective()?.bidPx).toBe(60_001);
+    book(3n);
+    expect(effective()).toBeNull();
+    manager.onBbo({ type: MsgType.BBO, ts_ns: 2n, bid_px: 60_001, bid_sz: 2, ask_px: 60_001.5, ask_sz: 3 });
+    expect(effective()).toBeNull();
+    book(4n);
+    manager.onBbo({ type: MsgType.BBO, ts_ns: 4n, bid_px: 60_002, bid_sz: 2, ask_px: 60_002.5, ask_sz: 3 });
+    expect(effective()?.bidPx).toBe(60_002);
+    manager.reset(); // backward paused seek/new Hello can establish an older interval
+    book(1n);
+    expect(effective()).toBeNull();
+    // Resetting to LIVE removes replay timestamp gating and retains its fallback.
+    manager.reset();
+    expect(manager.effectiveBboForTest({ depth: 'L2' }, price, { bid, ask: Float32Array.of(0, 0, 0, 3) })?.source).toBe('l2');
+  });
+
+  it('keeps BBO-before-book snapshots pending until the current/next recorded timestamp matches', () => {
+    const cap = { depth: 'L2', depth_provenance: 'recorded-density' };
+    const price = { p0: 60_000, step: .5 };
+    const bid = Float32Array.of(0, 2, 0), ask = Float32Array.of(0, 0, 3);
+    const quote = (t: bigint): void => manager.onBbo({ type: MsgType.BBO, ts_ns: t,
+      bid_px: 60_000 + Number(t), bid_sz: 2, ask_px: 60_000.5 + Number(t), ask_sz: 3 }, true);
+    const book = (t: bigint): void => manager.onRecordedBook({ type: MsgType.BOOK_UPDATE,
+      epoch: 0, col_seq: Number(t), t0_ns: t, mode: MODE_L2, final: false, bid, ask });
+    const effective = () => manager.effectiveBboForTest(cap, price, { bid, ask });
+    quote(1n);
+    expect(effective()).toBeNull();
+    book(1n);
+    expect(effective()?.bidPx).toBe(60_001);
+    quote(1n); book(1n);
+    expect(effective()?.bidPx).toBe(60_001);
+    quote(2n);
+    expect(effective()?.bidPx).toBe(60_001);
+    book(2n);
+    expect(effective()?.bidPx).toBe(60_002);
+    book(3n);
+    expect(effective()).toBeNull();
+  });
+
+  it('clearInk wipes the text layer and BOTH gutters synchronously', () => {
+    manager.clearInk();
+    expect(harness.rec(textCanvas).clears).toHaveLength(1);
+    expect(harness.rec(priceCanvas).clears).toHaveLength(1);
+    expect(harness.rec(timeCanvas).clears).toHaveLength(1);
+  });
+
+  it('clears and disposes the independent volume canvas with the chart', () => {
+    const volume = (manager as unknown as { volumeText: { canvas: HTMLCanvasElement } }).volumeText.canvas;
+    expect(volume.className).toBe('overlay-volume');
+    expect(volume.style.pointerEvents).toBe('none');
+    manager.clearInk();
+    expect(harness.rec(volume).clears).toHaveLength(1);
+    expect(volume.isConnected).toBe(true);
+    manager.dispose();
+    expect(volume.isConnected).toBe(false);
+    expect(textCanvas.isConnected).toBe(false);
+  });
+
+  it('sizes the volume canvas to the exact CSS strip height, so it meets the plot with no gap', () => {
+    const volume = (manager as unknown as { volumeText: { canvas: HTMLCanvasElement } }).volumeText.canvas;
+    for (const cssH of [480, 517, 663, 700]) {
+      const ctx = drawCtx();
+      manager.draw({ ...ctx, dims: { cssW: 640, cssH, drawW: 640, drawH: cssH } });
+      const stage = cssH / (1 - VOLBAR_HEIGHT_FRAC);
+      const cssStrip = Math.max(16, Math.min(44, stage * 0.07));
+      expect(parseFloat(volume.style.height)).toBeCloseTo(cssStrip, 6);
+    }
+  });
+
+  it('fills every device row of the volume strip at fractional strip heights', () => {
+    const volume = (manager as unknown as { volumeText: { canvas: HTMLCanvasElement; rect: (...a: number[]) => void } }).volumeText;
+    const rect = vi.spyOn(volume, 'rect');
+    for (const dpr of [1, 1.25, 1.5, 2, 2.25]) {
+      for (const cssH of [480, 517, 663, 700]) {
+        rect.mockClear();
+        const ctx = drawCtx();
+        manager.draw({ ...ctx, dpr, dims: { cssW: 640, cssH, drawW: 640 * dpr, drawH: cssH * dpr } });
+        const fill = rect.mock.calls[0];
+        expect(fill).toBeDefined();
+        expect(fill[3] * dpr).toBeGreaterThanOrEqual(volume.canvas.height);
+      }
+    }
+  });
+
+  it('draw() clears text + gutters with axes OFF', () => {
+    const ctx = drawCtx();
+    manager.setVisibility({
+      bubbles: false,
+      bbo: false,
+      vwap: false,
+      profile: false,
+      markers: false,
+      axes: false,
+      price: false,
+      cvd: false,
+    });
+    manager.draw(ctx); // prime sizes
+    const t = harness.rec(textCanvas);
+    const p = harness.rec(priceCanvas);
+    const g = harness.rec(timeCanvas);
+    t.clears.length = 0;
+    p.clears.length = 0;
+    g.clears.length = 0;
+
+    manager.draw(ctx);
+    expect(t.clears).toHaveLength(1);
+    expect(p.clears).toHaveLength(1);
+    expect(g.clears).toHaveLength(1);
+  });
+
+  it('draw() clears both gutters when axes are ON as well', () => {
+    const ctx = drawCtx();
+    manager.setVisibility({ axes: false });
+    manager.draw(ctx);
+    const p = harness.rec(priceCanvas);
+    const g = harness.rec(timeCanvas);
+    p.clears.length = 0;
+    g.clears.length = 0;
+
+    manager.setVisibility({ axes: true });
+    manager.draw(ctx);
+    expect(p.clears).toHaveLength(1);
+    expect(g.clears).toHaveLength(1);
+  });
+
+  it('draws BBO lines before the price line and BBO badges after so text stays readable', () => {
+    const order: string[] = [];
+    const holder = manager as unknown as Record<
+      string,
+      { draw: (f: unknown) => void; drawLines?: (f: unknown) => void; drawBadges?: (f: unknown) => void }
+    >;
+    for (const name of ['profile', 'vwap', 'priceLine', 'bubbles', 'markers']) {
+      holder[name].draw = () => {
+        order.push(name);
+      };
+    }
+    holder.bbo.drawLines = () => {
+      order.push('bboLines');
+    };
+    holder.bbo.drawBadges = () => {
+      order.push('bboBadges');
+    };
+    manager.setVisibility({
+      profile: true,
+      vwap: true,
+      bbo: true,
+      price: true,
+      bubbles: true,
+      markers: true,
+      axes: false,
+    });
+    manager.draw(drawCtx());
+    expect(order).toEqual(['profile', 'vwap', 'bboLines', 'priceLine', 'bboBadges', 'bubbles', 'markers']);
+  });
+
+  it('reset() re-inits the price-line high-water (restarted col_seq=0 must not freeze)', () => {
+    const pl = internals().priceLine;
+    pl.add(bar(500, 100));
+    expect(pl.last()).toEqual({ col: 500, price: 100 });
+    manager.reset();
+    expect(pl.last()).toBeNull();
+    pl.add(bar(0, 7)); // a replaced session restarts col_seq at 0
+    expect(pl.last()).toEqual({ col: 0, price: 7 });
+  });
+
+  it('resetCursor() clears the high-water + channel BBO but keeps per-column data', () => {
+    const pl = internals().priceLine;
+    pl.add(bar(500, 100));
+    manager.onBbo({ ts_ns: 1n, bid_px: 1, bid_sz: 1, ask_px: 2, ask_sz: 1 } as unknown as BBO);
+    expect(manager.debug().hasChannelBbo).toBe(true);
+
+    manager.resetCursor();
+    expect(pl.last()).toBeNull();
+    expect(pl.size).toBe(1); // documented: data is kept
+    expect(manager.debug().hasChannelBbo).toBe(false);
+  });
+
+  it('derives book quotes only under known native geometry when the display map has advanced', () => {
+    const arrays = { bid: new Float32Array([0, 0, 0, 5, 0]), ask: new Float32Array([0, 0, 0, 0, 7]) };
+    const display = { p0: 110, step: .5 };
+    expect(manager.effectiveBboForTest({ depth: 'L2' }, display, arrays, null)).toBeNull();
+    expect(manager.effectiveBboForTest({ depth: 'L2' }, display, arrays, { p0: 100, step: .5 })).toMatchObject({
+      bidPx: 101.5, bidSz: 5, askPx: 102, askSz: 7, source: 'l2',
+    });
+  });
+
+  it('reset() drops every overlay data ring too', () => {
+    manager.onTrade({ ts_ns: 1n, price: 100, size: 1, side: 1 } as unknown as Trade);
+    manager.onMarker({ ts_ns: 1n, price: 100, kind: 'large_lot' } as unknown as Marker);
+    manager.onBar(bar(1, 5));
+    expect(manager.debug().bubbles).toBe(1);
+    expect(manager.debug().markers).toBe(1);
+    expect(manager.debug().vwap).toBe(1);
+    expect(internals().cvd.size).toBe(1);
+
+    manager.reset();
+    expect(manager.debug().bubbles).toBe(0);
+    expect(manager.debug().markers).toBe(0);
+    expect(manager.debug().vwap).toBe(0);
+    expect(internals().cvd.size).toBe(0);
+  });
+
+  it.each([10, 11])('reset removes the previous session profile even at version %s', async (version) => {
+    const profile = (manager as unknown as Internals).profile;
+    profile.setOptions({ maxCols: 2 }); manager.setVisibility({ profile: true });
+    const bid = new Float32Array(8); bid[3] = 9;
+    const old = { ...drawCtx(), view: { colOffset: 0, colScale: 3, rowOffset: 0, rowScale: 8 },
+      resident: { oldest: 0, newest: 2 }, dataVersion: 10,
+      price: { p0: 0, step: 1, scale: { kind: 'linear' as const, rows: 8, p0: 0, step: 1 } },
+      columnArrays: () => ({ bid, ask: null }) };
+    await vi.waitFor(() => { manager.draw(old); expect(profile.last?.max).toBe(27); });
+    manager.reset();
+    const fresh = { ...old, dataVersion: version, columnArrays: () => ({ bid: new Float32Array(8), ask: null }) };
+    manager.draw(fresh);
+    expect(profile.last).toBeNull();
+    await vi.waitFor(() => { manager.draw(fresh); expect(profile.last?.max).toBe(0); });
+    expect(profile.last?.sampled).toBe(false);
+  });
+
+  it('an old session worker completion cannot publish after reset', async () => {
+    const profile = (manager as unknown as Internals).profile;
+    profile.setOptions({ maxCols: 2 }); manager.setVisibility({ profile: true });
+    let finish!: (result: ViewResult) => void;
+    const run = vi.spyOn(ViewWorker.prototype, 'run').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const ctx = { ...drawCtx(), view: { colOffset: 0, colScale: 3, rowOffset: 0, rowScale: 8 },
+      resident: { oldest: 0, newest: 2 }, dataVersion: 10,
+      price: { p0: 0, step: 1, scale: { kind: 'linear' as const, rows: 8, p0: 0, step: 1 } },
+      columnArrays: () => ({ bid: new Float32Array(8), ask: null }) };
+    manager.draw(ctx); manager.reset();
+    finish({ bins: Float64Array.from([0, 0, 0, 27, 0, 0, 0, 0]), total: 27, columns: 3, missing: 0, sampled: false });
+    await Promise.resolve();
+    expect(profile.last).toBeNull();
+    expect(profile.calculationState).toBe('idle');
+    run.mockRestore();
+    manager.draw(ctx);
+    await vi.waitFor(() => { manager.draw(ctx); expect(profile.last?.max).toBe(0); });
+  });
+
+  it('prune()/reset() bound the volume-strip columns', () => {
+    manager.onBar({ ...bar(0, 1), col_seq: 0, vol_buy: 1, vol_sell: 0 });
+    manager.onBar({ ...bar(500, 1), col_seq: 500, vol_buy: 1, vol_sell: 0 });
+    expect(manager.debug().volumeBars).toBe(2);
+    manager.prune(400, 600, 64);
+    expect(manager.debug().volumeBars).toBe(1);
+    manager.reset();
+    expect(manager.debug().volumeBars).toBe(0);
+  });
+
+  it('badges a reconstructed-history VWAP, not when vwap is approx', () => {
+    const badges: string[] = [];
+    const text = internals().text as unknown as {
+      badge: (x: number, y: number, s: string) => void;
+    };
+    text.badge = (_x, _y, s) => {
+      badges.push(s);
+    };
+
+    const reconciled = drawCtx();
+    reconciled.capability = { history: 'reconstructed' };
+    manager.draw(reconciled);
+    expect(badges).toContain(t('gl.badgeVwapReconstructed'));
+
+    badges.length = 0;
+    const keyless = drawCtx();
+    keyless.capability = { vwap: 'approx', history: 'reconstructed' };
+    manager.draw(keyless);
+    expect(badges).toContain(t('gl.badgeVwapApprox'));
+    expect(badges).not.toContain(t('gl.badgeVwapReconstructed'));
+  });
+
+  it('draws the provenance badges at the chart type floor (11 px or larger)', () => {
+    const badges: Array<{ text: string; size: number | undefined }> = [];
+    const text = internals().text as unknown as {
+      badge: (x: number, y: number, s: string, opts?: { size?: number }) => void;
+    };
+    text.badge = (_x, _y, s, opts) => {
+      badges.push({ text: s, size: opts?.size });
+    };
+
+    const reconciled = drawCtx();
+    reconciled.capability = { history: 'reconstructed' };
+    manager.draw(reconciled);
+    const keyless = drawCtx();
+    keyless.capability = { vwap: 'approx', history: 'reconstructed' };
+    manager.draw(keyless);
+
+    const provenance = badges.filter(b => b.text === t('gl.badgeVwapApprox') || b.text === t('gl.badgeVwapReconstructed'));
+    expect(provenance.length).toBeGreaterThan(0);
+    for (const badge of provenance) expect(badge.size).toBeGreaterThanOrEqual(11);
+  });
+
+  // --- Born-blank gutters must re-match without a window resize -------
+
+  /** Give a jsdom canvas a real layout box (clientWidth/Height are 0 there). */
+  function box(el: HTMLCanvasElement, w: number, h: number): void {
+    Object.defineProperty(el, 'clientWidth', { value: w, configurable: true });
+    Object.defineProperty(el, 'clientHeight', { value: h, configurable: true });
+  }
+
+  it('syncGutters matches both gutters to their OWN live box (born-blank heal)', () => {
+    // Fresh App canvases start at the browser default 300×150 with zero ink.
+    expect([priceCanvas.width, priceCanvas.height]).toEqual([300, 150]);
+    box(priceCanvas, 61, 231);
+    box(timeCanvas, 352, 22);
+
+    expect(manager.syncGutters(1)).toBe(true);
+    expect([priceCanvas.width, priceCanvas.height]).toEqual([61, 231]);
+    expect([timeCanvas.width, timeCanvas.height]).toEqual([352, 22]);
+
+    // Idempotent: a converged pair reports no change (no heal-loop upstream).
+    expect(manager.syncGutters(1)).toBe(false);
+  });
+
+  it('draw() sizes the gutters from their own live box, not a stale dims snapshot', () => {
+    box(priceCanvas, 61, 231);
+    box(timeCanvas, 352, 22);
+    const ctx = drawCtx();
+    ctx.dims = { drawW: 640, drawH: 480, cssW: 999, cssH: 999 }; // deliberately stale
+    manager.draw(ctx);
+    expect([priceCanvas.width, priceCanvas.height]).toEqual([61, 231]);
+    expect([timeCanvas.width, timeCanvas.height]).toEqual([352, 22]);
+  });
+
+  it('syncGutters leaves a zero-box (pre-layout/hidden) gutter untouched', () => {
+    // jsdom default: no layout box. Sizing to 1×1 would blank a gutter that is
+    // merely not laid out yet — the manager must skip instead.
+    expect(manager.syncGutters(1)).toBe(false);
+    expect([priceCanvas.width, priceCanvas.height]).toEqual([300, 150]);
+    expect([timeCanvas.width, timeCanvas.height]).toEqual([300, 150]);
+  });
+});

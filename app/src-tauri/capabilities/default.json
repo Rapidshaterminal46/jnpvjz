@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Core permissions and the shell commands for the FlowMap window. The client uses plain fetch and WebSocket to the loopback sidecar, and the shell commands listed in build.rs.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-sidecar-status",
+    "allow-retry-sidecar",
+    "allow-recording-settings",
+    "allow-set-recording-enabled",
+    "allow-open-log-folder",
+    "allow-check-update",
+    "allow-install-update"
+  ]
+}
