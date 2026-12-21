@@ -37,7 +37,7 @@ dev = [
   # Static type gate, see [tool.mypy].
   # Exact pin: the newest release at least 14 days old when the lock was resolved
   # (2026-11-08). 2.4.1 was published on 2026-10-28, after that cutoff.
-  "mypy==2.4.0",
+  "mypy==2.4.1",
   # Coverage on demand, not gated: pytest --cov=flowmap_server --cov-report=term-missing
   "pytest-cov>=5",
 ]
